@@ -130,6 +130,63 @@ browser.browserAction.setPopupStyles({ backgroundColor: 'transparent', minWidth:
   let currentX = 0;
   let currentY = 0;
 let skipNextMove = false;
+let coordinates = '';
+
+gamepad.addEventListener('mousedown', () => {
+
+
+    if (!tracking) return;
+
+
+    isMouseDown = true;
+
+
+    if (downTimeout) clearTimeout(downTimeout);
+
+
+    action = 'down';
+
+
+    updateTitles();
+
+
+  });
+
+
+
+
+
+  gamepad.addEventListener('mouseup', () => {
+
+
+    if (!tracking) return;
+
+
+    isMouseDown = false;
+
+
+    if (downTimeout) clearTimeout(downTimeout);
+
+
+    downTimeout = setTimeout(() => {
+
+
+      if (!isMouseDown) {
+
+
+        action = 'up';
+
+
+        updateTitles();
+
+
+      }
+
+
+    }, 300);
+
+
+  });
 
 
   // center on start
@@ -146,10 +203,13 @@ let skipNextMove = false;
 
   function updateTitles() {
     const {x, y} = scaledCoords();
+coordinates=`Overjoyed - X: ${String(Math.round(x)).padStart(3, '0')}, Y: ${String(Math.round(y)).padStart(3, '0')}, Action: ${action}`; 
+
+browser.webfuseSession.broadcastMessage(coordinates);
+   
+
     titleElement.textContent =
-      `X: ${String(Math.round(x)).padStart(3, '0')}, `
-    + `Y: ${String(Math.round(y)).padStart(3, '0')}, `
-    + `Action: ${action}`;
+      `X: ${String(Math.round(x)).padStart(3, '0')}, Y: ${String(Math.round(y)).padStart(3, '0')}, Action: ${action}`;
   }
 
   function updateCursor() {

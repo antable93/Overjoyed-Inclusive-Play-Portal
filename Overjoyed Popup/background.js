@@ -10,17 +10,23 @@ socket.onmessage = (event) => {
 };
 
 // Listen for Webfuse messages
-browser.webfuseSession.on.addListener((message) => {
-     // Only call includes if msg is a string
-if (socket.readyState === WebSocket.OPEN) {
-    if (message.content.includes("Overjoyed")) {
-        
-            socket.send(message.content);
-            console.log("Sent to Wisej:", message.content);
-        
-    }} else {
+browser.webfuseSession.on.addListener(function (message, sender) {
+
+ if (message.action === "turn_change") {
+        console.log("Active participant changed to: ", message.name);
+        setActiveParticipantName(message.name)
+    }
+
+            if (socket.readyState === WebSocket.OPEN) {
+if (message.includes("Overjoyed")) {
+            socket.send(message);
+            console.log("Sent to Wisej:", message);
+        }
+} 
+else {
             console.warn("WebSocket not ready yet.");
         }
+    
 });
 
 let participantNames = [];  // list of all names
@@ -65,7 +71,6 @@ async function logParticipants() {
 //STEP 3 --- update popup content and display status
 function updatePopupStatus() {
     if (myName === activeParticipantName) {
-webfuseSession.openTab("https://extensions.webfuse.com/s14dP2p61I0Smqi0DbZgFwJg/extensions/f4839368-b7b9-4ffa-90f0-9848241df264/1763253568/new_tab_html/newtab.html");
         browser.browserAction.openPopup();
     } else {
                browser.browserAction.closePopup();
@@ -81,14 +86,6 @@ browser.tabs.sendMessage(null, {
 //Listen for the next active participant broadcast to trigger steps 1-3 again
 browser.runtime.onMessage.addListener(message => {
     console.log("Message received in background script: ", message);
-    if (message.action === "turn_change") {
-        console.log("Active participant changed to: ", message.name);
-        setActiveParticipantName(message.name)
-    }
-});
-//Listen for the next active participant broadcast to trigger steps 1-3 again (boradcast)
-browser.webfuseSession.on.addListener((message) => {
-    console.log('Broadcasted Message:', message);
     if (message.action === "turn_change") {
         console.log("Active participant changed to: ", message.name);
         setActiveParticipantName(message.name)
