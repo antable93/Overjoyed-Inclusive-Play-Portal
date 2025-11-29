@@ -1,62 +1,98 @@
 <html>
 <head>
 <style>
-  :root, html, body {
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    height: 100%;
-    width: 100%;
-    background: #111;
-    min-width:300px;
-    min-height:300px;
-  }
+:root, html, body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  background-color: transparent;
+}
 
-  #gamepad {
-    position: relative;
-    aspect-ratio: 1 / 1;
-    width: 100%;
-    margin: auto;
-    background-color: lightblue;
-    overflow: hidden;
-    touch-action: none;
-    border-radius: 12px;
-  }
+#gamepad {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  max-width: 600px;
+  margin: auto;
+  background-color: transparent;
+  overflow: hidden;
+  touch-action: none;
+  border-radius: 12px;
+  margin-top: -25%;
+}
 
-  #cursorDot {
-    position: absolute;
-    width: 1.2%;
-    height: 1.2%;
-    background: red;
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 10;
-  }
+#startButton {
+  position: absolute;
+  left: 50%;
+  top: 58.5%;
+  transform: translate(-50%, -50%);
+  padding: 16px 28px;
+  font-size: 22px;
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: rgba(0,0,0,0.65);
+  border: 2px solid white;
+  border-radius: 12px;
+  cursor: pointer;
+  z-index: 999;
+  backdrop-filter: blur(4px);
+  transition: 0.2s;
+}
 
-  h3 {
-    font-family: monospace;
-    font-size: clamp(12px, 2vw, 18px);
-    text-align: center;
-    color: white;
-  }
+#startButton:hover {
+  background: rgba(0,0,0,0.85);
+  transform: translate(-50%, -50%) scale(1.05);
+}
 
-  .zone {
-    fill: rgba(0,200,255,0.15);
-    stroke: rgba(0,200,255,0.3);
-    stroke-width: 2px;
-    transition: fill-opacity 0.2s, stroke 0.2s;
-  }
 
-  .highlight {
-    fill: rgba(255,255,0,0.6) !important;
-    stroke: white !important;
-    stroke-width: 3px;
-  }
+#cursorSquare {
+  position: absolute;
+  width: 5%;
+  aspect-ratio: 1 / 1;
+  background: white;
+  pointer-events: none;
+  z-index: 10;
+  border-radius: 50%;
+  box-shadow: 0 0 12px rgba(0,0,0,0.6);
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+#cursorSquare.glow {
+  box-shadow: 0 0 22px rgba(0, 200, 255, 0.9),  
+              0 0 40px rgba(0, 200, 255, 0.6);
+  transform: scale(1.15);
+}
+
+h3 {
+  font-family: monospace;
+  font-size: clamp(12px, 2vw, 18px);
+  text-align: center;
+  color: white;
+}
+
+.zone {
+  fill: rgba(0,200,255,0.15);
+  stroke: rgba(0,200,255,0.3);
+  stroke-width: 2px;
+  transition: fill-opacity 0.2s, stroke 0.2s;
+}
+
+.highlight {
+  fill: rgba(0,167,209,0.6) !important;
+  stroke: white !important;
+  stroke-width: 3px;
+}
 </style>
 </head>
 <body>
 
 <div id="gamepad">
+
+<button id="startButton">Click Here To Play</button>
+
   <svg id="zones" viewBox="0 0 600 600" width="100%" height="100%">
     <defs>
       <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
@@ -64,48 +100,26 @@
       </filter>
     </defs>
 
-    <circle id="safeZone" cx="300" cy="350" r="95"
-      fill="none"
-      stroke="rgb(0, 167, 209)"
-      stroke-width="3"
-      stroke-dasharray="4,4"
-      filter="url(#shadow)"
-    />
-
-    <g transform="translate(300,350)" filter="url(#shadow)">
-      <line x1="0" y1="-63" x2="0" y2="-180" class="segment" transform="rotate(-22.5)"/>
-      <line x1="0" y1="-63" x2="0" y2="-180" class="segment" transform="rotate(22.5)"/>
-      <line x1="0" y1="-63" x2="0" y2="-180" class="segment" transform="rotate(67.5)"/>
-      <line x1="0" y1="-63" x2="0" y2="-180" class="segment" transform="rotate(112.5)"/>
-      <line x1="0" y1="-63" x2="0" y2="-180" class="segment" transform="rotate(157.5)"/>
-      <line x1="0" y1="-63" x2="0" y2="-180" class="segment" transform="rotate(202.5)"/>
-      <line x1="0" y1="-63" x2="0" y2="-180" class="segment" transform="rotate(247.5)"/>
-      <line x1="0" y1="-63" x2="0" y2="-180" class="segment" transform="rotate(292.5)"/>
-    </g>
-
-    <path id="upperDZ" d="M 240,350 A 60,60 0 0,1 360,350 
-             H 330 A 30,30 0 0,0 270,350 H 240 Z"
-             class="zone" filter="url(#shadow)"/>
-
-    <path id="lowerDZ" d="M 240,350 A 60,60 0 0,1 360,350 
-             H 330 A 30,30 0 0,0 270,350 H 240 Z"
-             class="zone" transform="rotate(180 300 350)" filter="url(#shadow)"/>
-
+    <circle id="safeZone" cx="300" cy="350" r="95" fill="none" stroke="rgb(0, 167, 209)" stroke-width="3" stroke-dasharray="4,4" filter="url(#shadow)" />
+    
+    <path id="upperDZ" d="M 240,350 A 60,60 0 0,1 360,350 H 330 A 30,30 0 0,0 270,350 H 240 Z" class="zone" filter="url(#shadow)"/>
+    <path id="lowerDZ" d="M 240,350 A 60,60 0 0,1 360,350 H 330 A 30,30 0 0,0 270,350 H 240 Z" class="zone" transform="rotate(180 300 350)" filter="url(#shadow)"/>
     <circle id="middleDZ-inner" cx="300" cy="350" r="30" class="zone" filter="url(#shadow)"/>
 
-    <g id="outerZones" transform="translate(300,350) rotate(22.5)">
-      <path id="outer0" d="M0,0 L180,0 A180,180 0 0 1 127,127 Z" class="zone"/>
-      <path id="outer1" d="M0,0 L127,127 A180,180 0 0 1 0,180 Z" class="zone"/>
-      <path id="outer2" d="M0,0 L0,180 A180,180 0 0 1 -127,127 Z" class="zone"/>
-      <path id="outer3" d="M0,0 L-127,127 A180,180 0 0 1 -180,0 Z" class="zone"/>
-      <path id="outer4" d="M0,0 L-180,0 A180,180 0 0 1 -127,-127 Z" class="zone"/>
-      <path id="outer5" d="M0,0 L-127,-127 A180,180 0 0 1 0,-180 Z" class="zone"/>
-      <path id="outer6" d="M0,0 L0,-180 A180,180 0 0 1 127,-127 Z" class="zone"/>
-      <path id="outer7" d="M0,0 L127,-127 A180,180 0 0 1 180,0 Z" class="zone"/>
-    </g>
+<g id="outerZones" transform="translate(300,350) rotate(22.5)">
+  <path id="outer0" d="M60,0 L180,0 A180,180 0 0 1 127,127 L42,42 A60,60 0 0 0 60,0 Z" class="zone"/>
+  <path id="outer1" d="M42,42 L127,127 A180,180 0 0 1 0,180 L0,60 A60,60 0 0 0 42,42 Z" class="zone"/>
+  <path id="outer2" d="M0,60 L0,180 A180,180 0 0 1 -127,127 L-42,42 A60,60 0 0 0 0,60 Z" class="zone"/>
+  <path id="outer3" d="M-42,42 L-127,127 A180,180 0 0 1 -180,0 L-60,0 A60,60 0 0 0 -42,42 Z" class="zone"/>
+  <path id="outer4" d="M-60,0 L-180,0 A180,180 0 0 1 -127,-127 L-42,-42 A60,60 0 0 0 -60,0 Z" class="zone"/>
+  <path id="outer5" d="M-42,-42 L-127,-127 A180,180 0 0 1 0,-180 L0,-60 A60,60 0 0 0 -42,-42 Z" class="zone"/>
+  <path id="outer6" d="M0,-60 L0,-180 A180,180 0 0 1 127,-127 L42,-42 A60,60 0 0 0 0,-60 Z" class="zone"/>
+  <path id="outer7" d="M42,-42 L127,-127 A180,180 0 0 1 180,0 L60,0 A60,60 0 0 0 42,-42 Z" class="zone"/>
+</g>
+
   </svg>
 
-  <div id="cursorDot"></div>
+  <div id="cursorSquare"></div>
 </div>
 
 <h3 id="title">X: 000, Y: 000, Action: up</h3>
@@ -114,27 +128,66 @@
 window.onload = () => {
 
 browser.browserAction.detachPopup();
-browser.browserAction.resizePopup(400,400);
+browser.browserAction.resizePopup(600,600);
 browser.browserAction.setPopupStyles({ backgroundColor: 'transparent', minWidth: '300px', minHeight: '300px' });
 
-
   const gamepad = document.getElementById('gamepad');
-  const cursorDot = document.getElementById('cursorDot');
-  const titleElement = document.getElementById('title');
-  const svg = document.getElementById('zones');
-  const lowerDZ = document.getElementById('lowerDZ');
+  const square = document.getElementById('cursorSquare');
+  const title = document.getElementById('title');
+    let zoneId = null;
 
+
+  let squareX = gamepad.clientWidth / 2;
+  let squareY = gamepad.clientHeight / 2;
   let lastHighlight = null;
-  let tracking = true;
+  let tracking = false;
   let action = 'up';
-  let currentX = 0;
-  let currentY = 0;
-let skipNextMove = false;
-let coordinates = '';
+  let isDragging = false;
+  let coordinates = "";
+let isMouseDown = false;
+let downTimeout = null;
 
-gamepad.addEventListener('mousedown', () => {
+const startButton = document.getElementById("startButton");
+
+startButton.addEventListener("click", () => {
+  startButton.style.display = "none";
+  gamepad.requestPointerLock();
+
+        // Center square on the circle center
+        const cx = gamepad.clientWidth / 2;
+        const cy = gamepad.clientHeight * (350/600); // match your safe zone
+        squareX = cx;
+        squareY = cy;
+        updateSquare();
 
 
+});
+
+
+function glowOn() {
+  square.classList.add("glow");
+}
+
+function glowOff() {
+  square.classList.remove("glow");
+}
+
+  const updateSquare = () => {
+    square.style.left = `${squareX - square.offsetWidth/2}px`;
+    square.style.top  = `${squareY - square.offsetHeight/2}px`;
+  }
+
+  const updateTitle = () => {
+    title.textContent = `X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${action}`;
+coordinates=`Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${action}`;
+
+browser.webfuseSession.broadcastMessage(coordinates);
+  }
+
+
+document.addEventListener('mousedown', () => {
+
+  glowOn();
     if (!tracking) return;
 
 
@@ -147,7 +200,7 @@ gamepad.addEventListener('mousedown', () => {
     action = 'down';
 
 
-    updateTitles();
+    updateTitle();
 
 
   });
@@ -156,9 +209,9 @@ gamepad.addEventListener('mousedown', () => {
 
 
 
-  gamepad.addEventListener('mouseup', () => {
+  document.addEventListener('mouseup', () => {
 
-
+  glowOff();
     if (!tracking) return;
 
 
@@ -177,7 +230,7 @@ gamepad.addEventListener('mousedown', () => {
         action = 'up';
 
 
-        updateTitles();
+        updateTitle();
 
 
       }
@@ -188,36 +241,7 @@ gamepad.addEventListener('mousedown', () => {
 
   });
 
-
-  // center on start
-  currentX = gamepad.clientWidth / 2;
-  currentY = gamepad.clientHeight / 2;
-
-  function scaledCoords() {
-    const base = 600;
-    return {
-      x: currentX * (base / gamepad.clientWidth),
-      y: currentY * (base / gamepad.clientHeight)
-    };
-  }
-
-  function updateTitles() {
-    const {x, y} = scaledCoords();
-coordinates=`Overjoyed - X: ${String(Math.round(x)).padStart(3, '0')}, Y: ${String(Math.round(y)).padStart(3, '0')}, Action: ${action}`; 
-
-browser.webfuseSession.broadcastMessage(coordinates);
-   
-
-    titleElement.textContent =
-      `X: ${String(Math.round(x)).padStart(3, '0')}, Y: ${String(Math.round(y)).padStart(3, '0')}, Action: ${action}`;
-  }
-
-  function updateCursor() {
-    cursorDot.style.left = (currentX - cursorDot.offsetWidth/2) + "px";
-    cursorDot.style.top  = (currentY - cursorDot.offsetHeight/2) + "px";
-  }
-
-  function setHighlight(id) {
+  const setHighlight = (id) => {
     if (lastHighlight) lastHighlight.classList.remove("highlight");
     if (id) {
       const el = document.getElementById(id);
@@ -225,106 +249,110 @@ browser.webfuseSession.broadcastMessage(coordinates);
     }
   }
 
-  // ------------- ZONE CHECK ------------------
-  function checkZones() {
-    const width = gamepad.clientWidth;
-    const height = gamepad.clientHeight;
-    const scale = width / 600;
-
-    const cx = width * 0.5;
-    const cy = height * (350/600);
-    const dx = currentX - cx;
-    const dy = currentY - cy;
-    const dist = Math.sqrt(dx*dx + dy*dy) / scale;
-
-    let zoneId = null;
-
-    if (dist <= 30) {
-      zoneId = "middleDZ-inner";
-    } else if (dist <= 60) {
-      zoneId = (dy < 0 ? "upperDZ" : "lowerDZ");
-    } else if (dist <= 180) {
-      let a = Math.atan2(dy, dx);
-      if (a < 0) a += 2*Math.PI;
-      a -= Math.PI/8;
-      if (a < 0) a += 2*Math.PI;
-      zoneId = "outer" + Math.floor(a / (Math.PI/4));
+  const checkZones = () => {
+    const cx = gamepad.clientWidth / 2;
+    const cy = gamepad.clientHeight * (350/600);
+    const dx = squareX - cx;
+    const dy = squareY - cy;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist <= 30) zoneId = "middleDZ-inner";
+    else if (dist <= 60) zoneId = (dy < 0 ? "upperDZ" : "lowerDZ");
+    else if (dist <= 180) {
+      let angle = Math.atan2(dy, dx);
+      if (angle < 0) angle += 2*Math.PI;
+      angle -= Math.PI/8;
+      if (angle < 0) angle += 2*Math.PI;
+      zoneId = "outer" + Math.floor(angle / (Math.PI/4));
     }
-
     setHighlight(zoneId);
   }
 
-  // =====================================================================
-  //            POINTER LOCK WITH UNLOCK *ONLY INSIDE lowerDZ*
-  // =====================================================================
-
-   gamepad.addEventListener("dblclick", () => {
-
-  if (document.pointerLockElement === gamepad) {
-    // only unlock if currently over lowerDZ
-    if (lastHighlight && lastHighlight.id === "lowerDZ") {
+  // ---------------- Pointer Lock ----------------
+  gamepad.addEventListener("dblclick", () => {
+    if (document.pointerLockElement === gamepad) {
+if(zoneId === "lowerDZ"){
       document.exitPointerLock();
-    }
-    return;
-  }
-  // lock anywhere
-  gamepad.requestPointerLock();
 
-skipNextMove = true;
+    startButton.style.display = "block";
 
-setTimeout(() => {
-    skipNextMove = false;
-  }, 5000);
-});
+        // Center square on the circle center
+        const cx = gamepad.clientWidth / 2;
+        const cy = gamepad.clientHeight * (350/600); // match your safe zone
+        squareX = cx;
+        squareY = cy;
+        updateSquare();
 
-  // When pointer locked → movementX/Y control cursor
-  document.addEventListener("mousemove", (e) => {
-    if (document.pointerLockElement !== gamepad) return;
-    
-if(!skipNextMove){  
-  currentX += e.movementX;
-    currentY += e.movementY;
-
-    // clamp
-    currentX = Math.max(0, Math.min(gamepad.clientWidth,  currentX));
-    currentY = Math.max(0, Math.min(gamepad.clientHeight, currentY));
-updateCursor();
-    updateTitles();
-    checkZones();
 }
+    } 
   });
 
-  // Track lock state
   document.addEventListener("pointerlockchange", () => {
     tracking = document.pointerLockElement === gamepad;
   });
 
-  // =====================================================================
-  //                  NORMAL MOUSE MOVE WHEN NOT LOCKED
-  // =====================================================================
-  gamepad.addEventListener('mousemove', (e) => {
-    if (document.pointerLockElement === gamepad) return;
+  document.addEventListener("mousemove", (e) => {
+    if (tracking) {
+      const scale = 1; // slow movement
+      squareX += e.movementX * scale;
+      squareY += e.movementY * scale;
+    } else {
+      const rect = gamepad.getBoundingClientRect();
+      squareX = e.clientX - rect.left;
+      squareY = e.clientY - rect.top;
+    }
+const cx = gamepad.clientWidth  / 2;
+const cy = gamepad.clientHeight * (350 / 600);
 
+// YOUR desired radius:
+const radius = gamepad.clientHeight * 0.3;   // example — set whatever you want
+
+// Vector from center
+let dx = squareX - cx;
+let dy = squareY - cy;
+
+const dist = Math.hypot(dx, dy);
+
+if (dist > radius) {
+    const scale = radius / dist;
+    squareX = cx + dx * scale;
+    squareY = cy + dy * scale;
+}
+    updateSquare();
+    updateTitle();
+    checkZones();
+  });
+
+  // ---------------- Touch support ----------------
+  gamepad.addEventListener('touchstart', () => { isDragging = true; });
+  gamepad.addEventListener('touchend', () => { isDragging = false; });
+  gamepad.addEventListener('touchmove', (e) => {
+    if (!isDragging) return;
+    const touch = e.touches[0];
     const rect = gamepad.getBoundingClientRect();
-    currentX = e.clientX - rect.left;
-    currentY = e.clientY - rect.top;
+    squareX = touch.clientX - rect.left;
+    squareY = touch.clientY - rect.top;
 
-    updateCursor();
-    updateTitles();
+    // Clamp to gamepad
+    squareX = Math.max(0, Math.min(rect.width, squareX));
+    squareY = Math.max(0, Math.min(rect.height, squareY));
+
+    updateSquare();
+    updateTitle();
     checkZones();
-  });
+    e.preventDefault();
+  }, {passive:false});
 
-  // Resize recenters
   window.addEventListener('resize', () => {
-    currentX = gamepad.clientWidth / 2;
-    currentY = gamepad.clientHeight / 2;
-    updateCursor();
+    squareX = gamepad.clientWidth / 2;
+    squareY = gamepad.clientHeight / 2;
+    updateSquare();
     checkZones();
   });
 
-  updateCursor();
-  updateTitles();
+  updateSquare();
+  updateTitle();
 };
 </script>
+
 </body>
 </html>
