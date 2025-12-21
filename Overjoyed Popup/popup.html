@@ -85,6 +85,13 @@ h3 {
   stroke: white !important;
   stroke-width: 3px;
 }
+
+.permaHighlight {
+  fill: white !important;
+  stroke: rgba(0,167,209,1) !important;
+  stroke-width: 3px;
+}
+
 </style>
 </head>
 <body>
@@ -129,7 +136,10 @@ window.onload = () => {
 
 browser.browserAction.detachPopup();
 browser.browserAction.resizePopup(600,600);
-browser.browserAction.setPopupStyles({ backgroundColor: 'transparent', minWidth: '300px', minHeight: '300px' });
+browser.browserAction.setPopupStyles({ backgroundColor: 'transparent', minWidth: '300px', minHeight: '300px',  position:'absolute !important', top:'0px !important', left:'0px !important', marginLeft: 'auto !important', marginRight: 'auto !important' });
+
+const lowerDZ = document.getElementById("lowerDZ");
+lowerDZ.classList.add("permaHighlight");
 
   const gamepad = document.getElementById('gamepad');
   const square = document.getElementById('cursorSquare');
@@ -138,7 +148,7 @@ browser.browserAction.setPopupStyles({ backgroundColor: 'transparent', minWidth:
 
 
   let squareX = gamepad.clientWidth / 2;
-  let squareY = gamepad.clientHeight / 2;
+  let squareY = gamepad.clientHeight * (350/600);
   let lastHighlight = null;
   let tracking = false;
   let action = 'up';
@@ -151,18 +161,24 @@ const startButton = document.getElementById("startButton");
 
 startButton.addEventListener("click", () => {
   startButton.style.display = "none";
-  gamepad.requestPointerLock();
+tracking = true;
 
-        // Center square on the circle center
-        const cx = gamepad.clientWidth / 2;
-        const cy = gamepad.clientHeight * (350/600); // match your safe zone
-        squareX = cx;
-        squareY = cy;
-        updateSquare();
-
+ gamepad.requestPointerLock({ unadjustedMovement: true });
 
 });
 
+// This handles centering cross-browser
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === gamepad) {
+    // Pointer lock just entered
+    squareX = gamepad.clientWidth / 2;
+    squareY = gamepad.clientHeight * (350/600); // match your safe zone
+    updateSquare();
+
+  }
+else {  startButton.style.display = "block";
+}
+});
 
 function glowOn() {
   square.classList.add("glow");
@@ -182,13 +198,14 @@ function glowOff() {
 coordinates=`Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${action}`;
 
 browser.webfuseSession.broadcastMessage(coordinates);
+ browser.runtime.sendMessage(coordinates);
   }
 
 
 document.addEventListener('mousedown', () => {
 
   glowOn();
-    if (!tracking) return;
+  if (!tracking) return;
 
 
     isMouseDown = true;
@@ -212,7 +229,7 @@ document.addEventListener('mousedown', () => {
   document.addEventListener('mouseup', () => {
 
   glowOff();
-    if (!tracking) return;
+  if (!tracking) return;
 
 
     isMouseDown = false;
@@ -241,13 +258,31 @@ document.addEventListener('mousedown', () => {
 
   });
 
-  const setHighlight = (id) => {
-    if (lastHighlight) lastHighlight.classList.remove("highlight");
-    if (id) {
-      const el = document.getElementById(id);
-      if (el) { el.classList.add("highlight"); lastHighlight = el; }
+const setHighlight = (id) => {
+  // Clear normal highlight from previous zone
+  if (lastHighlight && lastHighlight !== lowerDZ) {
+    lastHighlight.classList.remove("highlight");
+  }
+
+  // Return lowerDZ to permanent highlight unless we are hovering it
+  if (id !== "lowerDZ") {
+    lowerDZ.classList.add("permaHighlight");
+  } else {
+    lowerDZ.classList.remove("permaHighlight");
+  }
+
+  // Apply temporary highlight to current zone
+  if (id) {
+    const el = document.getElementById(id);
+
+    if (el && el !== lowerDZ) {
+      el.classList.add("highlight");
+      lastHighlight = el;
+    } else {
+      lastHighlight = null;
     }
   }
+};
 
   const checkZones = () => {
     const cx = gamepad.clientWidth / 2;
@@ -286,20 +321,60 @@ if(zoneId === "lowerDZ"){
     } 
   });
 
-  document.addEventListener("pointerlockchange", () => {
-    tracking = document.pointerLockElement === gamepad;
-  });
+document.addEventListener("mousemove", (e) => {
+    const cx = gamepad.clientWidth / 2;
+    const cy = gamepad.clientHeight * (350 / 600);
+    const radius = gamepad.clientHeight * 0.3;
 
-  document.addEventListener("mousemove", (e) => {
-    if (tracking) {
-      const scale = 1; // slow movement
-      squareX += e.movementX * scale;
-      squareY += e.movementY * scale;
+    if (document.pointerLockElement === gamepad) {
+        let dx = e.movementX;
+        let dy = e.movementY;
+        let newX = squareX + dx;
+        let newY = squareY + dy;
+
+        // Clamp to radius
+        const relX = newX - cx;
+        const relY = newY - cy;
+        const dist = Math.hypot(relX, relY);
+        if (dist > radius) {
+            const scale = radius / dist;
+            newX = cx + relX * scale;
+            newY = cy + relY * scale;
+        }
+
+        squareX = newX;
+        squareY = newY;
     } else {
-      const rect = gamepad.getBoundingClientRect();
-      squareX = e.clientX - rect.left;
-      squareY = e.clientY - rect.top;
+        const rect = gamepad.getBoundingClientRect();
+        squareX = e.clientX - rect.left;
+        squareY = e.clientY - rect.top;
+
+        const relX = squareX - cx;
+        const relY = squareY - cy;
+        const dist = Math.hypot(relX, relY);
+        if (dist > radius) {
+            const scale = radius / dist;
+            squareX = cx + relX * scale;
+            squareY = cy + relY * scale;
+        }
     }
+
+    updateSquare();
+    updateTitle();
+    checkZones();
+});
+
+
+  // ---------------- Touch support ----------------
+  gamepad.addEventListener('touchstart', () => { isDragging = true;glowOn(); });
+  gamepad.addEventListener('touchend', () => { isDragging = false;glowOff(); });
+  gamepad.addEventListener('touchmove', (e) => {
+    if (!isDragging) return;
+    const touch = e.touches[0];
+    const rect = gamepad.getBoundingClientRect();
+    squareX = touch.clientX - rect.left;
+    squareY = touch.clientY - rect.top;
+
 const cx = gamepad.clientWidth  / 2;
 const cy = gamepad.clientHeight * (350 / 600);
 
@@ -317,24 +392,7 @@ if (dist > radius) {
     squareX = cx + dx * scale;
     squareY = cy + dy * scale;
 }
-    updateSquare();
-    updateTitle();
-    checkZones();
-  });
 
-  // ---------------- Touch support ----------------
-  gamepad.addEventListener('touchstart', () => { isDragging = true; });
-  gamepad.addEventListener('touchend', () => { isDragging = false; });
-  gamepad.addEventListener('touchmove', (e) => {
-    if (!isDragging) return;
-    const touch = e.touches[0];
-    const rect = gamepad.getBoundingClientRect();
-    squareX = touch.clientX - rect.left;
-    squareY = touch.clientY - rect.top;
-
-    // Clamp to gamepad
-    squareX = Math.max(0, Math.min(rect.width, squareX));
-    squareY = Math.max(0, Math.min(rect.height, squareY));
 
     updateSquare();
     updateTitle();

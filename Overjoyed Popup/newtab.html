@@ -180,6 +180,7 @@ onReady(() => {
         opt.textContent = name;
         dropdown.appendChild(opt);
       });
+
     }
   });
 
@@ -187,18 +188,20 @@ onReady(() => {
   document.getElementById("passPopupButton")
     .addEventListener("click", () => {
       const name = document.getElementById("participantDropdown").value;
-      if (!name) return;
 
-      browser.runtime.sendMessage({
-        target: "background",
-        action: "turn_change",
-        name
-      });
+      if (!name) return;
 
       browser.webfuseSession.broadcastMessage({
         action: "turn_change",
         name
       });
+
+
+    // Send message to self so host processes it immediately
+    browser.runtime.sendMessage({
+      action: "turn_change",
+      name
+    });
 
       console.log("Turn changed:", name);
     });
