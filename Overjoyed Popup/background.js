@@ -4,7 +4,7 @@ let lastOpenedFor = null;
 let activeParticipantName = null;
 
 // Open WebSocket once
-const socket = new WebSocket("ws://localhost:50001/ws/50001");
+const socket = new WebSocket("ws://localhost:50001/ws/50001/");
 
 socket.onopen = () => {
     console.log("Connected to Wisej WebSocket server");

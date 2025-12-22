@@ -20,7 +20,7 @@
   overflow: hidden;
   touch-action: none;
   border-radius: 12px;
-  margin-top: -25%;
+  margin
 }
 
 #startButton {
@@ -33,7 +33,7 @@
   font-family: sans-serif;
   font-weight: bold;
   color: white;
-  background: rgba(0,0,0,0.65);
+  background: rgba(0, 167, 209,1);
   border: 2px solid white;
   border-radius: 12px;
   cursor: pointer;
@@ -50,20 +50,41 @@
 
 #cursorSquare {
   position: absolute;
-  width: 5%;
-  aspect-ratio: 1 / 1;
-  background: white;
+  width: 40px;
+  height: 40px;
   pointer-events: none;
   z-index: 10;
+}
+
+/* Outer border / glow */
+#cursorBorder {
+  position: absolute;
+  inset: 0;
   border-radius: 50%;
-  box-shadow: 0 0 12px rgba(0,0,0,0.6);
+  background: white;
+  box-shadow: 0 0 6px rgba(0,0,0,0.6);
   transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
 
+/* Inner dot */
+#cursorDot {
+  position: absolute;
+  inset: 3px; /* centers smaller circle */
+  border-radius: 50%;
+  background: rgb(0, 167, 209);
+  border: 2px solid black;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+
 #cursorSquare.glow {
-  box-shadow: 0 0 22px rgba(0, 200, 255, 0.9),  
-              0 0 40px rgba(0, 200, 255, 0.6);
+
   transform: scale(1.15);
+}
+
+#cursorSquare.glow #cursorDot {
+
+background:white;
 }
 
 h3 {
@@ -74,22 +95,20 @@ h3 {
 }
 
 .zone {
-  fill: rgba(0,200,255,0.15);
-  stroke: rgba(0,200,255,0.3);
+  fill: rgba(0,0,0,0.5);
+  stroke: rgba(0,167,209);
   stroke-width: 2px;
   transition: fill-opacity 0.2s, stroke 0.2s;
 }
 
 .highlight {
-  fill: rgba(0,167,209,0.6) !important;
-  stroke: white !important;
+  fill: rgba(0, 200, 255, 0.55);
+  stroke: white;
   stroke-width: 3px;
 }
 
 .permaHighlight {
-  fill: white !important;
-  stroke: rgba(0,167,209,1) !important;
-  stroke-width: 3px;
+  fill: rgba(255, 255, 255, 1);
 }
 
 </style>
@@ -106,14 +125,12 @@ h3 {
         <feDropShadow dx="5" dy="5" stdDeviation="4" flood-color="black"/>
       </filter>
     </defs>
-
-    <circle id="safeZone" cx="300" cy="350" r="95" fill="none" stroke="rgb(0, 167, 209)" stroke-width="3" stroke-dasharray="4,4" filter="url(#shadow)" />
     
     <path id="upperDZ" d="M 240,350 A 60,60 0 0,1 360,350 H 330 A 30,30 0 0,0 270,350 H 240 Z" class="zone" filter="url(#shadow)"/>
     <path id="lowerDZ" d="M 240,350 A 60,60 0 0,1 360,350 H 330 A 30,30 0 0,0 270,350 H 240 Z" class="zone" transform="rotate(180 300 350)" filter="url(#shadow)"/>
     <circle id="middleDZ-inner" cx="300" cy="350" r="30" class="zone" filter="url(#shadow)"/>
 
-<g id="outerZones" transform="translate(300,350) rotate(22.5)">
+<g id="outerZones" transform="translate(300,350) rotate(22.5)" filter="url(#shadow)">
   <path id="outer0" d="M60,0 L180,0 A180,180 0 0 1 127,127 L42,42 A60,60 0 0 0 60,0 Z" class="zone"/>
   <path id="outer1" d="M42,42 L127,127 A180,180 0 0 1 0,180 L0,60 A60,60 0 0 0 42,42 Z" class="zone"/>
   <path id="outer2" d="M0,60 L0,180 A180,180 0 0 1 -127,127 L-42,42 A60,60 0 0 0 0,60 Z" class="zone"/>
@@ -123,10 +140,14 @@ h3 {
   <path id="outer6" d="M0,-60 L0,-180 A180,180 0 0 1 127,-127 L42,-42 A60,60 0 0 0 0,-60 Z" class="zone"/>
   <path id="outer7" d="M42,-42 L127,-127 A180,180 0 0 1 180,0 L60,0 A60,60 0 0 0 42,-42 Z" class="zone"/>
 </g>
+    
+    <circle id="safeZone" cx="300" cy="350" r="95" fill="none" stroke="rgb(0, 167, 209)" stroke-width="3" stroke-dasharray="4,4" filter="url(#shadow)" />
 
   </svg>
 
-  <div id="cursorSquare"></div>
+  <div id="cursorSquare">
+  <div id="cursorBorder"></div>
+  <div id="cursorDot"></div>
 </div>
 
 <h3 id="title">X: 000, Y: 000, Action: up</h3>
