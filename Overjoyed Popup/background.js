@@ -1,7 +1,6 @@
 let participantNames = [];  // list of all names
-let myName = null;          // your own name from the session
-let lastOpenedFor = null;
-let activeParticipantName = null;
+let myName = "Anthony DeVergillo";          // your own name from the session
+let selectedPlayers = [];   // names chosen by host
 
 // Open WebSocket once
 const socket = new WebSocket("ws://localhost:50001/ws/50001/");
@@ -15,15 +14,7 @@ socket.onmessage = (event) => {
 };
 
   // wait 30 seconds
-    setTimeout(() => { logParticipants(); }, 30000);
-
-browser.runtime.onMessage.addListener(async (message) => {
-    if (message.action === "turn_change") {
-        await setActiveParticipantName(message.name);
-        updatePopupStatus();
-    }
-});
-        
+    setTimeout(() => { logParticipants(); browser.webfuseSession.toggleHuddleMode(); }, 15000);        
 
 
 // -----------------------------
@@ -31,12 +22,20 @@ browser.runtime.onMessage.addListener(async (message) => {
 // -----------------------------
 browser.webfuseSession.on.addListener(async (message) => {
 
-    // TURN CHANGE
-    if (message.action === "turn_change") {
-console.log("turn");
-    lastOpenedFor = null;               // Reset for new turn
-       await setActiveParticipantName(message.name);
-    updatePopupStatus();
+  // TURN CHANGE broadcasted
+    if (typeof message === "string" && message.startsWith("turn_change ")) {
+        console.log("turn broadcast received:", message);
+
+        // Extract comma-separated names
+        const namesStr = message.slice("turn_change ".length).trim();
+        const namesArray = namesStr.split(",").map(n => n.trim()).filter(Boolean);
+
+        // Update selected players
+        selectedPlayers = namesArray;  
+        console.log("Selected players updated:", selectedPlayers);
+
+                  updatePopupStatus();
+        
     }
 
     // OVERJOYED FORWARD
@@ -84,10 +83,14 @@ if (message.event_type === "participant_joined") {
 
 });
 
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 //STEP 1 --- Listen for messages from content script
-browser.runtime.onMessage.addListener(message => {
+browser.runtime.onMessage.addListener(async (message) => {
     console.log("Message received in background script: ", message);
-    if (message.action === "popup_ready") {
+    if (typeof message === "string" && message.includes("popup_ready")) {
         //call step 2
         logParticipants();
     }
@@ -100,7 +103,24 @@ browser.runtime.onMessage.addListener(message => {
         }
     }
 
+ // TURN CHANGE from host (string format: "turn_change name1,name2,...")
+    if (typeof message === "string" && message.startsWith("turn_change ")) {
+        const namesStr = message.slice("turn_change ".length).trim();  // "name1,name2,name3"
+        const namesArray = namesStr.split(",").map(n => n.trim()).filter(Boolean);
+
+    
+            selectedPlayers = namesArray;  // up to 4 names
+            console.log("Selected players updated:", selectedPlayers);
+        
+    // Only host processes the runtime message to set selected players
+        if (isHost()) {  updatePopupStatus(); }
+    }
+
 });
+
+function isHost() {
+    return myName && myName.toLowerCase() === "anthony devergillo";
+}
 
 //STEP 2 --- get participants and log their names
 async function logParticipants() {
@@ -130,16 +150,16 @@ console.log(participantNames);
 //STEP 3 --- update popup content and display status
 async function updatePopupStatus() {
 console.log("Name "+myName);
-console.log(activeParticipantName);
+console.log("Active players:", selectedPlayers);
 
-    if (!myName || !activeParticipantName) return;
+    if (!myName || !selectedPlayers.length) return;
 
-    const shouldOpen = myName === activeParticipantName;
+const shouldOpen = selectedPlayers.includes(myName);
 
 console.log("closing");
+       await browser.browserAction.closePopup();
 await closeGoogleTab();
-        browser.browserAction.closePopup();
-await sleep(1000); // 100ms delay
+await sleep(200); // 100ms delay
 
 try {
         await browser.webfuseSession.toggleHuddleMode();
@@ -153,24 +173,18 @@ await sleep(100); // 100ms delay
     }
 
     if (shouldOpen) {
-await sleep(2000); // 100ms delay
-        // Prevent duplicate tab opens
-        if (lastOpenedFor === myName) {
-            console.log("Tab already opened for this turn, skipping");
-            return;
-        }
-
-        lastOpenedFor = myName;
+await sleep(500); // 100ms delay
+  
 if (!myName.toLowerCase().includes("devergillo")) {
         try {
-await tryOpenTab("https://extensions.webfuse.com/s13frpOhAfs9QGOGHW8cgGi2w/extensions/cde694fc-cfbb-4579-8db2-a593d65f8b20/1765233629/new_tab_html/newtab.html");
+await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100");
             console.log("Tab opened successfully");
         } catch (err) {
             console.error("Failed to open tab:", err);
         }
 }
 
-        browser.browserAction.openPopup();
+       await browser.browserAction.openPopup();
     } 
 
 }
@@ -178,7 +192,7 @@ await tryOpenTab("https://extensions.webfuse.com/s13frpOhAfs9QGOGHW8cgGi2w/exten
 async function closeGoogleTab() {
     const tabs = await browser.webfuseSession.getTabs();
 
-    const googleTab = tabs.find(t => t.url === "https://extensions.webfuse.com/s13frpOhAfs9QGOGHW8cgGi2w/extensions/cde694fc-cfbb-4579-8db2-a593d65f8b20/1765233629/new_tab_html/newtab.html");
+    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100");
 
     if (!googleTab) {
         console.log("Google tab not found");
@@ -193,25 +207,6 @@ async function closeGoogleTab() {
     } catch (err) {
         console.error("Failed to close Google tab:", err);
     }
-}
-
-
-async function tryOpenTab(url) {
-    const tabs = await browser.webfuseSession.getTabs();
-
-    const alreadyOpen = tabs.some(
-t => t.url === url);
-
-    if (!alreadyOpen) {
-        console.log("Opening tab:", url);
-        await browser.webfuseSession.openTab(url);
-    } else {
-        console.log("Tab already open:", url);
-    }
-}
-
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 function populatePopup() {

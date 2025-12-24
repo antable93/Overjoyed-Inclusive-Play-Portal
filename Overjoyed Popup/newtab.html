@@ -120,7 +120,7 @@ button:hover {
   <div id="participantWidget">
     <h1>Select Participant</h1>
     <h3>Choose who should receive the popup:</h3>
-    <select id="participantDropdown"></select>
+<select id="participantDropdown" multiple></select>
     <button id="passPopupButton">Pass the Popup</button>
   </div>
 
@@ -146,6 +146,17 @@ onReady(() => {
   const widget = document.getElementById("participantWidget");
   const openBtn = document.getElementById("openParticipantWidget");
 
+const dropdown = document.getElementById("participantDropdown");
+
+dropdown.addEventListener("change", () => {
+    const selectedOptions = Array.from(dropdown.selectedOptions);
+    if (selectedOptions.length > 4) {
+        // Deselect the last selected option
+        selectedOptions[selectedOptions.length - 1].selected = false;
+        alert("You can select up to 4 participants only.");
+    }
+});
+
   openBtn.addEventListener("click", () => {
     const isOpen = widget.classList.contains("open");
     widget.classList.toggle("open", !isOpen);
@@ -163,10 +174,7 @@ onReady(() => {
   });
 
   // --- REQUEST LIST OF PARTICIPANTS ---
-  browser.runtime.sendMessage({
-    target: "background",
-    action: "popup_ready",
-  });
+  browser.runtime.sendMessage("popup_ready");
 
   // --- POPULATE PARTICIPANT DROPDOWN ---
   browser.runtime.onMessage.addListener(message => {
@@ -185,26 +193,19 @@ onReady(() => {
   });
 
   // --- PASS POPUP BUTTON ---
-  document.getElementById("passPopupButton")
-    .addEventListener("click", () => {
-      const name = document.getElementById("participantDropdown").value;
+  document.getElementById("passPopupButton").addEventListener("click", () => {
+    const selectedNames = Array.from(dropdown.selectedOptions).map(o => o.value);
+    if (selectedNames.length === 0) return;
 
-      if (!name) return;
+    // Broadcast to everyone
+    browser.webfuseSession.broadcastMessage("turn_change " + selectedNames.join(","));
 
-      browser.webfuseSession.broadcastMessage({
-        action: "turn_change",
-        name
-      });
+    // Host processes immediately
+    browser.runtime.sendMessage("turn_change " + selectedNames.join(","));
 
+    console.log("Turn changed for:", selectedNames);
+});
 
-    // Send message to self so host processes it immediately
-    browser.runtime.sendMessage({
-      action: "turn_change",
-      name
-    });
-
-      console.log("Turn changed:", name);
-    });
 });
 </script>
 
