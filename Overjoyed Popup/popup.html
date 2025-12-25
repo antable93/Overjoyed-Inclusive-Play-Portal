@@ -177,12 +177,41 @@ lowerDZ.classList.add("permaHighlight");
   let coordinates = "";
 let isMouseDown = false;
 let downTimeout = null;
+let playerNum = '';
 
 const startButton = document.getElementById("startButton");
+
+let myName = '';
+
+async function getMyName() {
+    try {
+        const participants = await browser.webfuseSession.getParticipants();
+        const me = participants.find(p => p.self === true);
+        myName = me ? me.name : null;
+        console.log("Current participant name:", myName);
+    } catch (err) {
+        console.error("Failed to get participants:", err);
+    }
+}
+
+window.onload = () => {
+    getMyName();
+};
+
+
+browser.runtime.onMessage.addListener(async (message) => {
+if (typeof message === "string" && message.startsWith("set_player_number ")) {
+        const playerNum = message.slice("set_player_number ".length).trim();  
+console.log(playerNum);
+    }
+
+});
 
 startButton.addEventListener("click", () => {
   startButton.style.display = "none";
 tracking = true;
+
+
 
  gamepad.requestPointerLock({ unadjustedMovement: true });
 

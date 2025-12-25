@@ -35,8 +35,17 @@ browser.webfuseSession.on.addListener(async (message) => {
         console.log("Selected players updated:", selectedPlayers);
 
                   updatePopupStatus();
+
+broadcastPlayerNumbers();
         
     }
+
+// PAUSE PLAYERS broadcasted
+    if (typeof message === "string" && message.startsWith("pause_players")) {
+                          revokePopupStatus();
+        
+    }
+
 
     // OVERJOYED FORWARD
     if (socket.readyState === WebSocket.OPEN) {
@@ -113,7 +122,13 @@ browser.runtime.onMessage.addListener(async (message) => {
             console.log("Selected players updated:", selectedPlayers);
         
     // Only host processes the runtime message to set selected players
-        if (isHost()) {  updatePopupStatus(); }
+        if (isHost()) {  updatePopupStatus(); broadcastPlayerNumbers(); }
+    }
+
+// PAUSE PLAYERS runtime
+    if (typeof message === "string" && message.startsWith("pause_players")) {
+                          revokePopupStatus();
+        
     }
 
 });
@@ -189,6 +204,25 @@ await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&pa
 
 }
 
+async function revokePopupStatus() {
+console.log("revoke");
+       await browser.browserAction.closePopup();
+await closeGoogleTab();
+await sleep(200); // 100ms delay
+
+try {
+        await browser.webfuseSession.toggleHuddleMode();
+        console.log("toggleHuddleMode() call completed");     
+await sleep(100); // 100ms delay  
+ await browser.webfuseSession.toggleHuddleMode();
+        console.log("toggleHuddleMode() call completed");
+
+    } catch (err) {
+        console.error("toggleHuddleMode failed:", err);
+    }
+}
+
+
 async function closeGoogleTab() {
     const tabs = await browser.webfuseSession.getTabs();
 
@@ -218,6 +252,27 @@ function populatePopup() {
     });
 }
 
+function broadcastPlayerNumbers() {
+    if (!selectedPlayers.length) return;
+
+    const maxPlayers = 4;
+    const playersToSend = selectedPlayers.slice(0, maxPlayers);
+
+    playersToSend.forEach((name, index) => {
+     
+    // Only send to yourself if you are in selectedPlayers
+    const myIndex = selectedPlayers.findIndex(name => name === myName);
+    if (myIndex === -1) return; // I'm not a selected player
+
+let playerNumber = index + 1;
+       // Delay by 5 seconds
+    setTimeout(() => {
+        browser.runtime.sendMessage("set_player_number " + name + " " + playerNumber);
+    }, 5000);
+    });
+
+
+}
 
 async function setActiveParticipantName(newName) {
     activeParticipantName = newName;   
