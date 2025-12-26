@@ -178,6 +178,7 @@ lowerDZ.classList.add("permaHighlight");
 let isMouseDown = false;
 let downTimeout = null;
 let playerNum = '';
+let playerName = '';
 
 const startButton = document.getElementById("startButton");
 
@@ -194,14 +195,20 @@ async function getMyName() {
     }
 }
 
-window.onload = () => {
-    getMyName();
-};
+//run after 15 seconds
+setTimeout(getMyName, 5000);
+
 
 
 browser.runtime.onMessage.addListener(async (message) => {
-if (typeof message === "string" && message.startsWith("set_player_number ")) {
-        const playerNum = message.slice("set_player_number ".length).trim();  
+if (typeof message === "string" && message.startsWith("set_player_number|")) {
+    const playerInfo = message.slice("set_player_number|".length).trim();  
+    //split playerNum by |
+    const parts = playerInfo.split("|");
+    playerName = parts[0];
+    if(playerName === myName){
+    playerNum = parts[1];}
+
 console.log(playerNum);
     }
 
@@ -244,11 +251,12 @@ function glowOff() {
   }
 
   const updateTitle = () => {
-    title.textContent = `X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${action}`;
-coordinates=`Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${action}`;
+    if(playerNum !== ''){
+     
+coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${action}`;
 
 browser.webfuseSession.broadcastMessage(coordinates);
- browser.runtime.sendMessage(coordinates);
+ browser.runtime.sendMessage(coordinates);}
   }
 
 

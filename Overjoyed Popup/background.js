@@ -2,19 +2,89 @@ let participantNames = [];  // list of all names
 let myName = "Anthony DeVergillo";          // your own name from the session
 let selectedPlayers = [];   // names chosen by host
 
-// Open WebSocket once
-const socket = new WebSocket("ws://localhost:50001/ws/50001/");
+const SOCKET_CONFIGS = [
+    { name: "socket1", url: "ws://localhost:50001/ws/50001/" },
+    { name: "socket2", url: "ws://localhost:50002/ws/50002/" },
+    { name: "socket3", url: "ws://localhost:50003/ws/50003/" },
+    { name: "socket4", url: "ws://localhost:50004/ws/50004/" }
+];
 
-socket.onopen = () => {
-    console.log("Connected to Wisej WebSocket server");
-};
+const RECONNECT_DELAY = 2000;
 
-socket.onmessage = (event) => {
-    console.log("Message from Wisej:", event.data);
-};
+const sockets = {};
+const connected = {};
+const reconnectTimers = {};
+
+function connectWebSocket(name, url) {
+    // Prevent duplicate connections
+    if (
+        sockets[name] &&
+        (sockets[name].readyState === WebSocket.OPEN ||
+         sockets[name].readyState === WebSocket.CONNECTING)
+    ) {
+        return;
+    }
+
+    console.log(`[${name}] Connecting…`);
+    connected[name] = false;
+
+    const socket = new WebSocket(url);
+    sockets[name] = socket;
+
+    socket.addEventListener("open", () => {
+        console.log(`[${name}] Connected`);
+        connected[name] = true;
+
+        // Clear pending reconnect timer
+        if (reconnectTimers[name]) {
+            clearTimeout(reconnectTimers[name]);
+            reconnectTimers[name] = null;
+        }
+    });
+
+    socket.addEventListener("message", (event) => {
+        // handle messages
+    });
+
+    socket.addEventListener("error", (err) => {
+        // DO NOT call close() here
+        console.warn(`[${name}] WebSocket error (waiting for close)`);
+    });
+
+    socket.addEventListener("close", () => {
+        if (connected[name]) {
+            console.warn(`[${name}] Disconnected`);
+        }
+
+        connected[name] = false;
+
+        // Prevent reconnect stacking
+        if (reconnectTimers[name]) return;
+
+        reconnectTimers[name] = setTimeout(() => {
+            reconnectTimers[name] = null;
+            connectWebSocket(name, url);
+        }, RECONNECT_DELAY);
+    });
+}
+
+
+SOCKET_CONFIGS.forEach(cfg => {
+    connected[cfg.name] = false;
+    connectWebSocket(cfg.name, cfg.url);
+});
+
 
   // wait 30 seconds
     setTimeout(() => { logParticipants(); browser.webfuseSession.toggleHuddleMode(); }, 15000);        
+
+    function sendSafe(name, message) {
+    const socket = sockets[name];
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(message);
+    }
+}
+
 
 
 // -----------------------------
@@ -48,12 +118,38 @@ broadcastPlayerNumbers();
 
 
     // OVERJOYED FORWARD
-    if (socket.readyState === WebSocket.OPEN) {
         if (typeof message === "string" && message.includes("Overjoyed")) {
-            socket.send(message);
-            console.log("Sent to Wisej:", message);
+
+            const parts = message.split("|");
+            const playerNum = parts[0];
+            const restOfMessage = parts[1];
+          
+            if(playerNum === '1'){
+if (connected.socket1) {
+                   console.log("Sent to Wisej Player 1:", restOfMessage);
+                   sendSafe('socket1', restOfMessage);
+}
+            }
+            if(playerNum === '2'){
+                if (connected.socket2) {
+                console.log("Sent to Wisej Player 2:", restOfMessage);
+                     sendSafe('socket2', restOfMessage);
+            }
+            }
+            if(playerNum === '3'){
+                if (connected.socket3) {
+                console.log("Sent to Wisej Player 3:", restOfMessage);
+                        sendSafe('socket3', restOfMessage);
+            }
+            }
+            if(playerNum === '4'){
+                if (connected.socket4) {
+                console.log("Sent to Wisej Player 4:", restOfMessage);
+                        sendSafe('socket4', restOfMessage);
+            }
+            }
+
         }
-    }
 
 // PARTICIPANT JOINED
 if (message.event_type === "participant_joined") {
@@ -75,7 +171,7 @@ if (message.event_type === "participant_joined") {
                 console.log("JOINED:", participantNames);
                 populatePopup();
             });
-        }, 30000); // 10 second delay
+        }, 20000); // 20 second delay
     }
 
     // PARTICIPANT LEFT
@@ -98,19 +194,44 @@ function sleep(ms) {
 
 //STEP 1 --- Listen for messages from content script
 browser.runtime.onMessage.addListener(async (message) => {
-    console.log("Message received in background script: ", message);
     if (typeof message === "string" && message.includes("popup_ready")) {
         //call step 2
         logParticipants();
     }
 
-// OVERJOYED FORWARD
-    if (socket.readyState === WebSocket.OPEN) {
+ // OVERJOYED FORWARD
         if (typeof message === "string" && message.includes("Overjoyed")) {
-            socket.send(message);
-            console.log("Sent to Wisej:", message);
+
+            const parts = message.split("|");
+            const playerNum = parts[0];
+            const restOfMessage = parts[1];
+          
+            if(playerNum === '1'){
+if (connected.socket1) {
+                   console.log("Sent to Wisej Player 1:", restOfMessage);
+                   sendSafe('socket1', restOfMessage);
+}
+            }
+            if(playerNum === '2'){
+                if (connected.socket2) {
+                console.log("Sent to Wisej Player 2:", restOfMessage);
+                     sendSafe('socket2', restOfMessage);
+            }
+            }
+            if(playerNum === '3'){
+                if (connected.socket3) {
+                console.log("Sent to Wisej Player 3:", restOfMessage);
+                        sendSafe('socket3', restOfMessage);
+            }
+            }
+            if(playerNum === '4'){
+                if (connected.socket4) {
+                console.log("Sent to Wisej Player 4:", restOfMessage);
+                        sendSafe('socket4', restOfMessage);
+            }
+            }
+
         }
-    }
 
  // TURN CHANGE from host (string format: "turn_change name1,name2,...")
     if (typeof message === "string" && message.startsWith("turn_change ")) {
@@ -267,8 +388,9 @@ function broadcastPlayerNumbers() {
 let playerNumber = index + 1;
        // Delay by 5 seconds
     setTimeout(() => {
-        browser.runtime.sendMessage("set_player_number " + name + " " + playerNumber);
-    }, 5000);
+        browser.runtime.sendMessage("set_player_number|" + name + "|" + playerNumber);
+        console.log("Sent player number message for", name, "as Player", playerNumber);
+    }, 500);
     });
 
 
