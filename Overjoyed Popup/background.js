@@ -3,11 +3,8 @@ let myName = "Anthony DeVergillo";          // your own name from the session
 let selectedPlayers = [];   // names chosen by host
 
 const SOCKET_CONFIGS = [
-    { name: "socket1", url: "ws://localhost:50001/ws/50001/" },
-    { name: "socket2", url: "ws://localhost:50002/ws/50002/" },
-    { name: "socket3", url: "ws://localhost:50003/ws/50003/" },
-    { name: "socket4", url: "ws://localhost:50004/ws/50004/" }
-];
+    { name: "socket1", url: "ws://localhost:50001/ws" }
+  ];
 
 const RECONNECT_DELAY = 2000;
 
@@ -120,35 +117,12 @@ broadcastPlayerNumbers();
     // OVERJOYED FORWARD
         if (typeof message === "string" && message.includes("Overjoyed")) {
 
-            const parts = message.split("|");
-            const playerNum = parts[0];
-            const restOfMessage = parts[1];
-          
-            if(playerNum === '1'){
+  
 if (connected.socket1) {
-                   console.log("Sent to Wisej Player 1:", restOfMessage);
-                   sendSafe('socket1', restOfMessage);
+                   console.log("Sent to Wisej Player 1:", message);
+                   sendSafe('socket1', message);
 }
-            }
-            if(playerNum === '2'){
-                if (connected.socket2) {
-                console.log("Sent to Wisej Player 2:", restOfMessage);
-                     sendSafe('socket2', restOfMessage);
-            }
-            }
-            if(playerNum === '3'){
-                if (connected.socket3) {
-                console.log("Sent to Wisej Player 3:", restOfMessage);
-                        sendSafe('socket3', restOfMessage);
-            }
-            }
-            if(playerNum === '4'){
-                if (connected.socket4) {
-                console.log("Sent to Wisej Player 4:", restOfMessage);
-                        sendSafe('socket4', restOfMessage);
-            }
-            }
-
+          
         }
 
 // PARTICIPANT JOINED
@@ -202,35 +176,11 @@ browser.runtime.onMessage.addListener(async (message) => {
  // OVERJOYED FORWARD
         if (typeof message === "string" && message.includes("Overjoyed")) {
 
-            const parts = message.split("|");
-            const playerNum = parts[0];
-            const restOfMessage = parts[1];
-          
-            if(playerNum === '1'){
-if (connected.socket1) {
-                   console.log("Sent to Wisej Player 1:", restOfMessage);
-                   sendSafe('socket1', restOfMessage);
+        if (connected.socket1) {
+                   console.log("Sent to Wisej Player 1:", message);
+                   sendSafe('socket1', message);
 }
-            }
-            if(playerNum === '2'){
-                if (connected.socket2) {
-                console.log("Sent to Wisej Player 2:", restOfMessage);
-                     sendSafe('socket2', restOfMessage);
-            }
-            }
-            if(playerNum === '3'){
-                if (connected.socket3) {
-                console.log("Sent to Wisej Player 3:", restOfMessage);
-                        sendSafe('socket3', restOfMessage);
-            }
-            }
-            if(playerNum === '4'){
-                if (connected.socket4) {
-                console.log("Sent to Wisej Player 4:", restOfMessage);
-                        sendSafe('socket4', restOfMessage);
-            }
-            }
-
+          
         }
 
  // TURN CHANGE from host (string format: "turn_change name1,name2,...")
