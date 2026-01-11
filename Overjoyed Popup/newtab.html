@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>LiveKit Viewer</title>
+<title>LiveKit Viewer + Quadrant Labels</title>
 
 <style>
 body {
@@ -104,6 +104,60 @@ button:hover { background: #444; }
 .pause:hover {
   background: #822;
 }
+
+/* ---------------- Quadrant Label Editor ---------------- */
+#batchLabelContainer {
+  background: #222;
+  padding: 12px;
+  border-radius: 8px;
+  width: 320px;
+  display: none;
+  position: relative;
+  height: 260px;
+}
+
+#batchLabelContainer h2 {
+  margin: 0 0 8px 0;
+  font-size: 1.1em;
+  text-align: center;
+}
+
+#batchLabelEditor {
+  position: relative;
+  width: 100%;
+  height: 200px;
+  margin-top: 10px;
+}
+
+.quadrantInput {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 60px;
+}
+
+.quadrantInput label { font-size: 12px; margin-bottom: 2px; text-align: center; }
+.quadrantInput input {
+  width: 50px;
+  padding: 3px;
+  border-radius: 4px;
+  border: 1px solid #555;
+  background: #111;
+  color: #fff;
+  text-align: center;
+}
+
+#previewLabels {
+  margin-top: 8px;
+  background: #111;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-family: monospace;
+  font-size: 13px;
+  max-height: 60px;
+  overflow-y: auto;
+}
 </style>
 </head>
 
@@ -111,6 +165,7 @@ button:hover { background: #444; }
 
 <div id="videoContainer">
 
+  <!-- PARTICIPANT WIDGET -->
   <div id="participantWidget">
     <h1>Select Players</h1>
     <h3>Order is preserved (max 4)</h3>
@@ -130,9 +185,19 @@ button:hover { background: #444; }
     <button id="pausePlayersButton" class="pause">Pause Players</button>
   </div>
 
+  <!-- CONTROLS -->
   <div id="controlsRow">
     <button id="startScreensharing">Start Screensharing</button>
     <button id="openParticipantWidget">Choose Players</button>
+    <button id="editLabelsBtn">Edit Labels</button>
+  </div>
+
+  <!-- ---------------- Quadrant Label Editor ---------------- -->
+  <div id="batchLabelContainer">
+    <h2>Quadrant Label Broadcaster</h2>
+    <div id="batchLabelEditor"></div>
+    <button id="broadcastAllLabels">Send All Labels</button>
+    <div id="previewLabels"></div>
   </div>
 
 </div>
@@ -140,23 +205,20 @@ button:hover { background: #444; }
 <script>
 document.addEventListener("DOMContentLoaded", () => {
 
+  /* ---------------- Participants / Player Logic ---------------- */
   const HOST_NAME = "Anthony DeVergillo";
-
   const widget = document.getElementById("participantWidget");
   const openBtn = document.getElementById("openParticipantWidget");
   const dropdown = document.getElementById("participantDropdown");
   const orderDiv = document.getElementById("playerOrder");
   const forceHost = document.getElementById("forceHost");
-
   let selectedNames = [];
 
-  /* PANEL TOGGLE */
   openBtn.onclick = () => {
     const open = widget.classList.toggle("open");
     openBtn.textContent = open ? "Hide Selector" : "Choose Players";
   };
 
-  /* DROPDOWN ORDER TRACKING */
   dropdown.addEventListener("change", () => {
     const current = Array.from(dropdown.selectedOptions).map(o => o.value);
     const maxSelectable = forceHost.checked ? 3 : 4;
@@ -180,7 +242,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function renderOrder() {
     let finalOrder = [];
-
     if (forceHost.checked) finalOrder.push(HOST_NAME);
     finalOrder.push(...selectedNames);
 
@@ -194,12 +255,10 @@ document.addEventListener("DOMContentLoaded", () => {
       finalOrder.map((n, i) => `${i + 1}. ${n}`).join("<br>");
   }
 
-  /* START SCREENSHARING */
   document.getElementById("startScreensharing").onclick = () => {
     browser?.webfuseSession?.startScreensharing?.();
   };
 
-  /* REQUEST PARTICIPANTS */
   browser.runtime.sendMessage("popup_ready");
 
   browser.runtime.onMessage.addListener(message => {
@@ -216,7 +275,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  /* CHANGE PLAYERS */
   document.getElementById("passPopupButton").onclick = () => {
     let finalOrder = [];
     if (forceHost.checked) finalOrder.push(HOST_NAME);
@@ -229,23 +287,85 @@ document.addEventListener("DOMContentLoaded", () => {
     browser.runtime.sendMessage(payload);
   };
 
-  /* 🔴 PAUSE PLAYERS */
   document.getElementById("pausePlayersButton").onclick = () => {
-
-    // Clear UI state
     selectedNames = [];
     dropdown.querySelectorAll("option").forEach(o => o.selected = false);
     forceHost.checked = false;
     renderOrder();
-
-    // Broadcast revoke
     browser.webfuseSession.broadcastMessage("pause_players");
-
-    // Host handles immediately
     browser.runtime.sendMessage("pause_players");
-
     console.log("Players paused and revoked");
   };
+
+  /* ---------------- Quadrant Label Editor ---------------- */
+  const positions = {
+    N: {x:50, y:5},
+    UPPER: {x:50, y:30},
+    CENTER: {x:50, y:50},
+    LOWER: {x:50, y:70},
+    S: {x:50, y:95},
+    NE: {x:80, y:15},
+    NW: {x:20, y:15},
+    SE: {x:80, y:85},
+    SW: {x:20, y:85},
+    E: {x:85, y:50},
+    W: {x:15, y:50}
+  };
+
+  const quadrantLabels = Object.keys(positions);
+  const batchEditor = document.getElementById("batchLabelEditor");
+  const previewDiv = document.getElementById("previewLabels");
+  const quadrantInputs = {};
+
+  quadrantLabels.forEach(label => {
+    const div = document.createElement("div");
+    div.className = "quadrantInput";
+    div.style.left = positions[label].x + "%";
+    div.style.top = positions[label].y + "%";
+    div.style.transform = "translate(-50%, -50%)";
+
+    const lbl = document.createElement("label");
+    lbl.textContent = label;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = label;
+
+    div.appendChild(lbl);
+    div.appendChild(input);
+    batchEditor.appendChild(div);
+
+    quadrantInputs[label] = input;
+    input.addEventListener("input", updatePreview);
+  });
+
+  function updatePreview() {
+    const preview = {};
+    quadrantLabels.forEach(label => {
+      preview[label] = quadrantInputs[label].value.trim() || label;
+    });
+    previewDiv.textContent = JSON.stringify(preview, null, 2);
+  }
+
+  updatePreview();
+
+  document.getElementById("broadcastAllLabels").addEventListener("click", () => {
+    const payload = {};
+    quadrantLabels.forEach(label => {
+      payload[label] = quadrantInputs[label].value.trim() || label;
+    });
+    const message = "batch_labels|" + JSON.stringify(payload);
+    console.log("Broadcasted all labels:", payload);
+    alert("Labels broadcasted!");
+  });
+
+  /* ---------------- Toggle Editor Visibility ---------------- */
+  const editBtn = document.getElementById("editLabelsBtn");
+  const batchContainer = document.getElementById("batchLabelContainer");
+  editBtn.addEventListener("click", () => {
+    const isVisible = batchContainer.style.display === "block";
+    batchContainer.style.display = isVisible ? "none" : "block";
+    editBtn.textContent = isVisible ? "Edit Labels" : "Hide Labels";
+  });
 
 });
 </script>

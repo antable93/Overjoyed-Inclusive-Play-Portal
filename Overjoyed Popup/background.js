@@ -263,7 +263,7 @@ await sleep(500); // 100ms delay
   
 if (!myName.toLowerCase().includes("devergillo")) {
         try {
-await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100");
+await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute");
             console.log("Tab opened successfully");
         } catch (err) {
             console.error("Failed to open tab:", err);
@@ -297,7 +297,7 @@ await sleep(100); // 100ms delay
 async function closeGoogleTab() {
     const tabs = await browser.webfuseSession.getTabs();
 
-    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100");
+    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute");
 
     if (!googleTab) {
         console.log("Google tab not found");

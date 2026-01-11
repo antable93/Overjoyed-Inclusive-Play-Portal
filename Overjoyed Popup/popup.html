@@ -131,7 +131,7 @@ h3 {
   font-size: 18px;
   font-weight: bold;
   color: white;
-  background: rgba(0,0,0,0.75);
+  background: rgba(0,0,0,0.5);
   border: 1px solid #00a7d1;
   border-radius: 6px;
   padding: 4px 10px;
@@ -237,8 +237,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Center / Up / Down
     addLabel(cx, cy, "CENTER");
-    addLabel(cx, cy - 45, "UP");
-    addLabel(cx, cy + 45, "DOWN");
+    addLabel(cx, cy - 45, "UPPER");
+    addLabel(cx, cy + 45, "LOWER");
+
+    // Map old Z1-Z8 to compass directions
+    const compassLabels = ["SE","S","SW","W","NW","N","NE","E"];
 
     // Outer wedges
     for (let i = 0; i < 8; i++) {
@@ -250,9 +253,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const x = c.x * Math.cos(ROT) - c.y * Math.sin(ROT) + cx;
       const y = c.x * Math.sin(ROT) + c.y * Math.cos(ROT) + cy;
 
-      addLabel(x, y, `Z${i + 1}`);
+      addLabel(x, y, compassLabels[i]); // <-- changed here
     }
-  }
+}
+
 
   buildLabels();
   window.addEventListener("resize", buildLabels);
@@ -296,6 +300,8 @@ let myName = '';
 
     lowerDZ.classList.add("permaHighlight");
 
+  browser.runtime.sendMessage({ action: "unmute-vdo" });
+
 
 async function getMyName() {
     try {
@@ -327,8 +333,8 @@ console.log(playerNum);
 
 });
 
-startButton.addEventListener("click", () => {
-  startButton.style.display = "none";
+const start = () => {
+ startButton.style.display = "none";
 tracking = true;
 
   labelLayer.classList.remove("hidden");
@@ -339,8 +345,12 @@ coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padSta
 
 browser.webfuseSession.broadcastMessage(coordinates);
  browser.runtime.sendMessage(coordinates);
+};
 
-});
+startButton.addEventListener("pointerup", start);
+startButton.addEventListener("touchend", start, { passive: false });
+startButton.addEventListener("click", start);
+
 
 // This handles centering cross-browser
 document.addEventListener('pointerlockchange', () => {
