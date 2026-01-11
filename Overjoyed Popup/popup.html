@@ -155,9 +155,9 @@ h3 {
 <script>
 window.onload = () => {
 
-browser.browserAction.detachPopup();
 browser.browserAction.resizePopup(600,600);
-browser.browserAction.setPopupStyles({ backgroundColor: 'transparent', minWidth: '300px', minHeight: '300px',  position:'absolute !important', top:'0px !important', left:'0px !important', marginLeft: 'auto !important', marginRight: 'auto !important' });
+browser.browserAction.setPopupStyles({ backgroundColor: 'transparent', minWidth: '300px', minHeight: '300px' });
+browser.browserAction.setPopupPosition({ top: 'calc(50vh - 300px)', left: 'calc(50vw - 300px)' });
 
 const lowerDZ = document.getElementById("lowerDZ");
 lowerDZ.classList.add("permaHighlight");
@@ -222,6 +222,11 @@ tracking = true;
 
  gamepad.requestPointerLock({ unadjustedMovement: true });
 
+coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: activate`;
+
+browser.webfuseSession.broadcastMessage(coordinates);
+ browser.runtime.sendMessage(coordinates);
+
 });
 
 // This handles centering cross-browser
@@ -271,11 +276,14 @@ document.addEventListener('mousedown', () => {
 
     if (downTimeout) clearTimeout(downTimeout);
 
+ if (zoneId !== "lowerDZ"){
 
     action = 'down';
 
 
     updateTitle();
+
+}
 
 
   });
@@ -299,7 +307,7 @@ document.addEventListener('mousedown', () => {
     downTimeout = setTimeout(() => {
 
 
-      if (!isMouseDown) {
+      if (!isMouseDown && zoneId !== "lowerDZ"){
 
 
         action = 'up';
@@ -364,6 +372,12 @@ const setHighlight = (id) => {
   gamepad.addEventListener("dblclick", () => {
     if (document.pointerLockElement === gamepad) {
 if(zoneId === "lowerDZ"){
+
+coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: turnoff`;
+
+browser.webfuseSession.broadcastMessage(coordinates);
+ browser.runtime.sendMessage(coordinates);
+
       document.exitPointerLock();
 
     startButton.style.display = "block";
