@@ -53,7 +53,7 @@
   width: 40px;
   height: 40px;
   pointer-events: none;
-  z-index: 10;
+  z-index: 50;
 }
 
 /* Outer border / glow */
@@ -111,6 +111,34 @@ h3 {
   fill: rgba(255, 255, 255, 1);
 }
 
+
+#labelLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none; /* labels never capture mouse */
+  z-index: 20;
+}
+
+#labelLayer.hidden {
+  display: none;
+}
+
+
+.zoneLabel {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-family: sans-serif;
+  font-size: 18px;
+  font-weight: bold;
+  color: white;
+  background: rgba(0,0,0,0.75);
+  border: 1px solid #00a7d1;
+  border-radius: 6px;
+  padding: 4px 10px;
+  white-space: nowrap;
+  pointer-events: none; /* critical */
+}
+
 </style>
 </head>
 <body>
@@ -145,12 +173,92 @@ h3 {
 
   </svg>
 
+
   <div id="cursorSquare">
   <div id="cursorBorder"></div>
   <div id="cursorDot"></div>
 </div>
 
+<div id="labelLayer"></div>
+
 <h3 id="title">X: 000, Y: 000, Action: up</h3>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const svg = document.getElementById("zones");
+  const layer = document.getElementById("labelLayer");
+  const container = document.getElementById("gamepad");
+  labelLayer.classList.add("hidden");
+
+
+  const cx = 300;
+  const cy = 350;
+  const ROT = 22.5 * Math.PI / 180;
+
+  function svgToScreen(x, y) {
+    const vb = svg.viewBox.baseVal;
+    const svgRect = svg.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+
+    return {
+      x: ((x - vb.x) / vb.width) * svgRect.width + (svgRect.left - containerRect.left),
+      y: ((y - vb.y) / vb.height) * svgRect.height + (svgRect.top - containerRect.top)
+    };
+  }
+
+  function addLabel(x, y, text) {
+    const p = svgToScreen(x, y);
+    const d = document.createElement("div");
+    d.className = "zoneLabel";
+    d.style.left = `${p.x}px`;
+    d.style.top  = `${p.y}px`;
+
+   d.textContent = text;
+
+    layer.appendChild(d);
+  }
+
+  function getPathCentroid(path) {
+    const len = path.getTotalLength();
+    let sx = 0, sy = 0;
+    const samples = 100;
+
+    for (let i = 0; i <= samples; i++) {
+      const pt = path.getPointAtLength((i / samples) * len);
+      sx += pt.x;
+      sy += pt.y;
+    }
+
+    return { x: sx / (samples + 1), y: sy / (samples + 1) };
+  }
+
+  function buildLabels() {
+    layer.innerHTML = "";
+
+    // Center / Up / Down
+    addLabel(cx, cy, "CENTER");
+    addLabel(cx, cy - 45, "UP");
+    addLabel(cx, cy + 45, "DOWN");
+
+    // Outer wedges
+    for (let i = 0; i < 8; i++) {
+      const path = document.getElementById(`outer${i}`);
+      if (!path) continue;
+
+      const c = getPathCentroid(path);
+
+      const x = c.x * Math.cos(ROT) - c.y * Math.sin(ROT) + cx;
+      const y = c.x * Math.sin(ROT) + c.y * Math.cos(ROT) + cy;
+
+      addLabel(x, y, `Z${i + 1}`);
+    }
+  }
+
+  buildLabels();
+  window.addEventListener("resize", buildLabels);
+});
+</script>
+
 
 <script>
 window.onload = () => {
@@ -161,6 +269,8 @@ browser.browserAction.setPopupPosition({ top: 'calc(50vh - 300px)', left: 'calc(
 
 const lowerDZ = document.getElementById("lowerDZ");
 lowerDZ.classList.add("permaHighlight");
+  const layer = document.getElementById("labelLayer");
+
 
   const gamepad = document.getElementById('gamepad');
   const square = document.getElementById('cursorSquare');
@@ -183,6 +293,9 @@ let playerName = '';
 const startButton = document.getElementById("startButton");
 
 let myName = '';
+
+    lowerDZ.classList.add("permaHighlight");
+
 
 async function getMyName() {
     try {
@@ -218,7 +331,7 @@ startButton.addEventListener("click", () => {
   startButton.style.display = "none";
 tracking = true;
 
-
+  labelLayer.classList.remove("hidden");
 
  gamepad.requestPointerLock({ unadjustedMovement: true });
 
@@ -329,14 +442,7 @@ const setHighlight = (id) => {
   if (lastHighlight && lastHighlight !== lowerDZ) {
     lastHighlight.classList.remove("highlight");
   }
-
-  // Return lowerDZ to permanent highlight unless we are hovering it
-  if (id !== "lowerDZ") {
-    lowerDZ.classList.add("permaHighlight");
-  } else {
-    lowerDZ.classList.remove("permaHighlight");
-  }
-
+    
   // Apply temporary highlight to current zone
   if (id) {
     const el = document.getElementById(id);
@@ -372,6 +478,8 @@ const setHighlight = (id) => {
   gamepad.addEventListener("dblclick", () => {
     if (document.pointerLockElement === gamepad) {
 if(zoneId === "lowerDZ"){
+
+  labelLayer.classList.add("hidden");
 
 coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: turnoff`;
 
