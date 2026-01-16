@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no">
+
 <title>LiveKit Viewer + Quadrant Labels</title>
 
 <style>
@@ -273,9 +275,11 @@ document.addEventListener("DOMContentLoaded", () => {
           dropdown.appendChild(opt);
         });
     }
+
   });
 
   document.getElementById("passPopupButton").onclick = () => {
+browser.runtime.sendMessage('width'+(window.innerWidth-50)+'|height'+(window.innerHeight-50));
     let finalOrder = [];
     if (forceHost.checked) finalOrder.push(HOST_NAME);
     finalOrder.push(...selectedNames);

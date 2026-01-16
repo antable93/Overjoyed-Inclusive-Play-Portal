@@ -1,18 +1,41 @@
-browser.runtime.onMessage.addListener(msg => {
+console.log("VDO content script loaded");
 
-  console.log("[WebFuse] VDO.Ninja audio unmuted");
+if (location.href.startsWith("https://vdo.ninja/")) {
+  browser.runtime.sendMessage({
+    action: "vdo_here",
+    url: location.href
+  });
+}
 
-  if (msg.action !== "unmute-vdo") return;
+
+browser.runtime.onMessage.addListener((message) => {
+
+if (typeof message === "string" && message === "unmute") {
 
   // Unmute all media elements
   const media = document.querySelectorAll("video, audio");
 
   media.forEach(m => {
     m.muted = false;
-    m.volume = 1.0;
+    m.volume = 0.5;
 
     // Required in some browsers
     m.play().catch(() => {});
   });
+
+  console.log("[WebFuse] VDO.Ninja audio unmuted");
+
+}
+
+
+  // ---- VIEWPORT REQUEST ----
+  if (message.action === "viewport") {
+console.log("viewport received");
+
+browser.runtime.sendMessage('width'+(window.innerWidth)+'|height'+(window.innerHeight));
+
+}
+
+
 
 });

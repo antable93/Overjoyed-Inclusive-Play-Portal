@@ -1,6 +1,7 @@
 let participantNames = [];  // list of all names
 let myName = "Anthony DeVergillo";          // your own name from the session
 let selectedPlayers = [];   // names chosen by host
+let vdoTabId = null;
 
 const SOCKET_CONFIGS = [
     { name: "socket1", url: "ws://localhost:50001/ws" }
@@ -173,6 +174,52 @@ browser.runtime.onMessage.addListener(async (message) => {
         logParticipants();
     }
 
+ if (message.action === "vdo_here") {
+    const tabs = await browser.webfuseSession.getTabs();
+
+    const vdoTab = tabs.find(t =>
+      t.url && message.url && t.url === message.url
+    );
+
+    if (!vdoTab) {
+      console.warn("VDO tab announced but not found yet");
+      return;
+    }
+
+    vdoTabId = vdoTab.id;
+    console.log("VDO tab registered:", vdoTabId);
+  }
+
+if (typeof message === "string" && message.includes("unmute")) {
+
+  console.log("unmute");
+
+  const tabs = await browser.webfuseSession.getTabs();
+
+const vdoTab = tabs.find(t =>
+  t.url &&
+  t.url.startsWith("https://vdo.ninja/")
+);
+
+if (!vdoTab) {
+  console.log("VDO.Ninja tab not found");
+  return;
+}
+
+console.log("Found VDO.Ninja tab");
+console.log("tabId:", vdoTab.id);
+console.log("ssid:", vdoTab.ssid);
+
+try {
+  await browser.tabs.sendMessage(vdoTab.id, { action: "unmute-vdo" });
+  console.log("unmute-vdo message sent");
+} catch (err) {
+  console.error("Failed to send message:", err);
+}
+
+
+}
+
  // OVERJOYED FORWARD
         if (typeof message === "string" && message.includes("Overjoyed")) {
 
@@ -261,9 +308,10 @@ await sleep(100); // 100ms delay
     if (shouldOpen) {
 await sleep(500); // 100ms delay
   
+
 if (!myName.toLowerCase().includes("devergillo")) {
         try {
-await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute");
+await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&nocontrols");
             console.log("Tab opened successfully");
         } catch (err) {
             console.error("Failed to open tab:", err);
@@ -273,7 +321,41 @@ await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&pa
        await browser.browserAction.openPopup();
     } 
 
+await sleep(500);
+
+  await sendViewportWhenReady();
+
 }
+
+async function sendViewportWhenReady() {
+  const maxAttempts = 30;
+  const delayMs = 250;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (vdoTabId != null) {
+      try {
+        await browser.tabs.sendMessage(vdoTabId, {
+          action: "viewport"
+        });
+
+        console.log(`[viewport] sent (tabId=${vdoTabId})`);
+vdoTabId = null;
+        return;
+      } catch (err) {
+        console.warn(
+          `[viewport] tabId ${vdoTabId} exists but send failed, retrying`
+        );
+      }
+    } else {
+      console.log(`[viewport] waiting for vdoTabId (${attempt})`);
+    }
+
+    await sleep(delayMs);
+  }
+
+  console.error("[viewport] vdoTabId never became available");
+}
+
 
 async function revokePopupStatus() {
 console.log("revoke");
@@ -297,7 +379,7 @@ await sleep(100); // 100ms delay
 async function closeGoogleTab() {
     const tabs = await browser.webfuseSession.getTabs();
 
-    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute");
+    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&nocontrols");
 
     if (!googleTab) {
         console.log("Google tab not found");
