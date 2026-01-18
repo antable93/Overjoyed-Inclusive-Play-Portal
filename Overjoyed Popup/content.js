@@ -10,7 +10,7 @@ if (location.href.startsWith("https://vdo.ninja/")) {
 
 browser.runtime.onMessage.addListener((message) => {
 
-if (typeof message === "string" && message === "unmute") {
+if (message.action === "unmute") {
 
   // Unmute all media elements
   const media = document.querySelectorAll("video, audio");

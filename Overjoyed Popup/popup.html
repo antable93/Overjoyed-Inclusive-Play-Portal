@@ -3,9 +3,9 @@
 <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
 html {
-height:100%;
 width:100%;
-background-color: rgba(0,0,255,0.5);
+height:100dvh;
+background-color: transparent;
 }
 
 html, body {
@@ -22,15 +22,18 @@ body{  display: flex;
 #gamepad {
   position: relative;
   aspect-ratio: 1 / 1;
-  width: 100%;
+  width: 600px;
   max-width: 600px;
   margin: auto;
   background-color: transparent;
   overflow: hidden;
   touch-action: none;
   border-radius: 12px;
-  min-width: 280px;
-  min-height: 280px;
+  min-width: 600px;
+  min-height: 600px;
+  top:calc(50% - 300px);
+zoom:1;
+opacity:0.5;
 }
 
 #startButton {
@@ -150,6 +153,28 @@ h3 {
   pointer-events: none; /* critical */
 }
 
+#closePopup {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: rgba(0,0,0,0.75);
+  border: 2px solid #00a7d1;
+  border-radius: 10px;
+  cursor: pointer;
+  z-index: 10000;
+  backdrop-filter: blur(4px);
+}
+
+#closePopup:hover {
+  background: rgba(0,0,0,0.9);
+}
+
+
 </style>
 </head>
 <body>
@@ -193,6 +218,8 @@ h3 {
 <div id="labelLayer"></div>
 
 <h3 id="title">X: 000, Y: 000, Action: up</h3>
+
+<button id="closePopup">Close</button>
 
 <script>
 document.addEventListener("DOMContentLoaded", () => {
@@ -280,6 +307,23 @@ window.onload = () => {
 browser.browserAction.resizePopup(600,600);
 browser.browserAction.setPopupStyles({backgroundColor: 'transparent', padding:'0px', margin:'0px' });
 browser.browserAction.setPopupPosition({ top: '0px', left: '0px' });
+
+function getZoomScale(el) {
+  const rect = el.getBoundingClientRect();
+  return {
+    x: el.clientWidth / rect.width,
+    y: el.clientHeight / rect.height
+  };
+}
+
+document.getElementById("closePopup").addEventListener("click", () => {
+  if (document.pointerLockElement) {
+    document.exitPointerLock();
+  }
+
+  // Webfuse-safe popup close
+  browser.browserAction.closePopup();
+});
 
 
 const lowerDZ = document.getElementById("lowerDZ");
@@ -378,7 +422,7 @@ tracking = true;
 
   labelLayer.classList.remove("hidden");
 
- browser.runtime.sendMessage("unmute");
+ browser.runtime.sendMessage({ action: "unmute"  });
 
  gamepad.requestPointerLock();
 
@@ -570,8 +614,11 @@ document.addEventListener("mousemove", (e) => {
     const radius = gamepad.clientHeight * 0.3;
 
     if (document.pointerLockElement === gamepad) {
-        let dx = e.movementX;
-        let dy = e.movementY;
+
+        const scale = getZoomScale(gamepad);
+let dx = e.movementX * scale.x;
+let dy = e.movementY * scale.y;
+
         let newX = squareX + dx;
         let newY = squareY + dy;
 
@@ -589,8 +636,10 @@ document.addEventListener("mousemove", (e) => {
         squareY = newY;
     } else {
         const rect = gamepad.getBoundingClientRect();
-        squareX = e.clientX - rect.left;
-        squareY = e.clientY - rect.top;
+
+        const scale = getZoomScale(gamepad);
+squareX = (e.clientX - rect.left) * scale.x;
+squareY = (e.clientY - rect.top)  * scale.y;
 
         const relX = squareX - cx;
         const relY = squareY - cy;
@@ -615,8 +664,11 @@ if (isPhone) {
     if (!isDragging) return;
     const touch = e.touches[0];
     const rect = gamepad.getBoundingClientRect();
-    squareX = touch.clientX - rect.left;
-    squareY = touch.clientY - rect.top;
+
+    const scale = getZoomScale(gamepad);
+squareX = (touch.clientX - rect.left) * scale.x;
+squareY = (touch.clientY - rect.top)  * scale.y;
+
 
 const cx = gamepad.clientWidth  / 2;
 const cy = gamepad.clientHeight * (350 / 600);

@@ -190,7 +190,7 @@ browser.runtime.onMessage.addListener(async (message) => {
     console.log("VDO tab registered:", vdoTabId);
   }
 
-if (typeof message === "string" && message.includes("unmute")) {
+if (message.action === "unmute") {
 
   console.log("unmute");
 
@@ -211,7 +211,7 @@ console.log("tabId:", vdoTab.id);
 console.log("ssid:", vdoTab.ssid);
 
 try {
-  await browser.tabs.sendMessage(vdoTab.id, { action: "unmute-vdo" });
+  await browser.tabs.sendMessage(vdoTab.id, { action: "unmute" });
   console.log("unmute-vdo message sent");
 } catch (err) {
   console.error("Failed to send message:", err);
@@ -311,7 +311,7 @@ await sleep(500); // 100ms delay
 
 if (!myName.toLowerCase().includes("devergillo")) {
         try {
-await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&nocontrols");
+await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&proaudio");
             console.log("Tab opened successfully");
         } catch (err) {
             console.error("Failed to open tab:", err);
@@ -321,9 +321,13 @@ await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&pa
        await browser.browserAction.openPopup();
     } 
 
+if (!myName.toLowerCase().includes("devergillo")) {
+
 await sleep(500);
 
   await sendViewportWhenReady();
+
+}
 
 }
 
@@ -379,7 +383,7 @@ await sleep(100); // 100ms delay
 async function closeGoogleTab() {
     const tabs = await browser.webfuseSession.getTabs();
 
-    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&nocontrols");
+    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&proaudio");
 
     if (!googleTab) {
         console.log("Google tab not found");

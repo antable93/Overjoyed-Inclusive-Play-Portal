@@ -279,7 +279,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("passPopupButton").onclick = () => {
-browser.runtime.sendMessage('width'+(window.innerWidth-50)+'|height'+(window.innerHeight-50));
+browser.runtime.sendMessage('width'+(window.innerWidth)+'|height'+(window.innerHeight));
     let finalOrder = [];
     if (forceHost.checked) finalOrder.push(HOST_NAME);
     finalOrder.push(...selectedNames);

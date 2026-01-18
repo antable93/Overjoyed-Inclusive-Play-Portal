@@ -17,5 +17,12 @@
   "action": {
     "default_popup": "popup.html"
 },
+    "env": [
+        {
+            "key": "foo",
+            "value": "",
+            "description": "This is a description of the environment variable"
+        }
+    ],
 "permissions": ["clipboardWrite"]
 }
