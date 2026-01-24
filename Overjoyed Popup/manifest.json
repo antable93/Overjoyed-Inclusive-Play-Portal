@@ -17,12 +17,26 @@
   "action": {
     "default_popup": "popup.html"
 },
-    "env": [
-        {
-            "key": "foo",
-            "value": "",
-            "description": "This is a description of the environment variable"
-        }
-    ],
+   "env": [
+  { "key": "N",  "value": "ITEM" },
+  { "key": "NE", "value": "RIGHT" },
+  { "key": "E",  "value": "RIGHT" },
+  { "key": "SE", "value": "Y" },
+  { "key": "S",  "value": "REVERSE" },
+  { "key": "SW", "value": "X" },
+  { "key": "W",  "value": "LEFT" },
+  { "key": "NW", "value": "LEFT" },
+{ "key": "UPPER", "value": "B" },
+{ "key": "MIDDLE", "value": "A" },
+    {
+      "key": "LOWER",
+      "value": "OFF"
+    },
+    {
+      "key": "safeZone",
+      "value": "off"
+    }
+
+   ],
 "permissions": ["clipboardWrite"]
 }

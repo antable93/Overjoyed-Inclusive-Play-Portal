@@ -6,17 +6,12 @@ html {
 width:100%;
 height:100dvh;
 background-color: transparent;
+overflow:hidden;
 }
 
 html, body {
   margin: 0;
   padding: 0;
-}
-
-
-body{  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 #gamepad {
@@ -31,7 +26,7 @@ body{  display: flex;
   border-radius: 12px;
   min-width: 600px;
   min-height: 600px;
-  top:calc(50% - 300px);
+  top:calc(50% - 350px);
 zoom:1;
 opacity:0.5;
 }
@@ -115,12 +110,16 @@ h3 {
 }
 
 .highlight {
-  fill: rgba(0, 200, 255, 0.55);
+  fill: rgba(0, 200, 255, 1);
   stroke: white;
-  stroke-width: 3px;#
+  stroke-width: 3px;
 }
 
 .permaHighlight {
+  fill: rgba(255, 255, 255, 0.5);
+}
+
+.permaHighlight:hover {
   fill: rgba(255, 255, 255, 1);
 }
 
@@ -145,7 +144,7 @@ h3 {
   font-size: 18px;
   font-weight: bold;
   color: white;
-  background: rgba(0,0,0,0.5);
+  background: rgba(0,0,0,1);
   border: 1px solid #00a7d1;
   border-radius: 6px;
   padding: 4px 10px;
@@ -174,6 +173,32 @@ h3 {
   background: rgba(0,0,0,0.9);
 }
 
+#quadrantTooltip {
+  position: absolute;
+  padding: 6px 10px;
+  font-family: sans-serif;
+  font-size: 14px;
+  font-weight: bold;
+  color: white;
+  background: rgba(0, 0, 0, 0.9);
+  border: 1px solid #00a7d1;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 1000;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+#quadrantTooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+    #safeZone {
+        stroke-width: 0%;
+    }
 
 </style>
 </head>
@@ -220,6 +245,10 @@ h3 {
 <h3 id="title">X: 000, Y: 000, Action: up</h3>
 
 <button id="closePopup">Close</button>
+
+<div id="quadrantTooltip">Double Click to Exit</div>
+
+</div>
 
 <script>
 document.addEventListener("DOMContentLoaded", () => {
@@ -273,12 +302,12 @@ document.addEventListener("DOMContentLoaded", () => {
     layer.innerHTML = "";
 
     // Center / Up / Down
-    addLabel(cx, cy, "CENTER");
-    addLabel(cx, cy - 45, "UPPER");
-    addLabel(cx, cy + 45, "LOWER");
+    addLabel(cx, cy, browser.webfuseSession.env.MIDDLE);
+    addLabel(cx, cy - 45, browser.webfuseSession.env.UPPER);
+    addLabel(cx, cy + 45, browser.webfuseSession.env.LOWER);
 
     // Map old Z1-Z8 to compass directions
-    const compassLabels = ["SE","S","SW","W","NW","N","NE","E"];
+    const compassLabels = [browser.webfuseSession.env.SE,browser.webfuseSession.env.S,browser.webfuseSession.env.SW,browser.webfuseSession.env.W,browser.webfuseSession.env.NW,browser.webfuseSession.env.N,browser.webfuseSession.env.NE,browser.webfuseSession.env.E];
 
     // Outer wedges
     for (let i = 0; i < 8; i++) {
@@ -317,13 +346,15 @@ function getZoomScale(el) {
 }
 
 document.getElementById("closePopup").addEventListener("click", () => {
-  if (document.pointerLockElement) {
+  if (document.pointerLockElement && !isPhone) {
     document.exitPointerLock();
   }
 
   // Webfuse-safe popup close
   browser.browserAction.closePopup();
 });
+
+    if (browser.webfuseSession.env.safeZone = "on") { document.getElementById("safeZone").style.strokeWidth = "3"; }
 
 
 const lowerDZ = document.getElementById("lowerDZ");
@@ -332,10 +363,31 @@ const container = document.getElementById("container");
 lowerDZ.classList.add("permaHighlight");
   const layer = document.getElementById("labelLayer");
 
-const isPhone = (
-  ('ontouchstart' in window) ||
-  (navigator.maxTouchPoints > 0)
-);
+function getDeviceType() {
+  // Modern browsers (Chromium, some WebViews)
+  if (navigator.userAgentData) {
+    return navigator.userAgentData.mobile ? "mobile" : "desktop";
+  }
+
+  // Fallback for Firefox, Safari, older browsers
+  const ua = navigator.userAgent.toLowerCase();
+
+  if (
+    /android|iphone|ipad|ipod|mobile|tablet|silk|kindle|playbook|bb10/.test(ua)
+  ) {
+    return "mobile";
+  }
+
+  return "desktop";
+}
+
+    const deviceType = getDeviceType();
+    let isPhone = false;
+
+    if (deviceType == "mobile") {
+
+        isPhone = true;
+    }
 
 
   const gamepad = document.getElementById('gamepad');
@@ -343,6 +395,17 @@ const isPhone = (
   const title = document.getElementById('title');
     let zoneId = null;
 
+const tooltip = document.getElementById("quadrantTooltip");
+
+function showTooltip(x, y) {
+  tooltip.style.left = x + 12 + "px";
+  tooltip.style.top  = y + 12 + "px";
+  tooltip.classList.add("visible");
+}
+
+function hideTooltip() {
+  tooltip.classList.remove("visible");
+}
 
   let squareX = gamepad.clientWidth / 2;
   let squareY = gamepad.clientHeight * (350/600);
@@ -353,7 +416,7 @@ const isPhone = (
   let coordinates = "";
 let isMouseDown = false;
 let downTimeout = null;
-let playerNum = '';
+let playerNum = '1';
 let playerName = '';
 
 const startButton = document.getElementById("startButton");
@@ -361,8 +424,6 @@ const startButton = document.getElementById("startButton");
 let myName = '';
 
     lowerDZ.classList.add("permaHighlight");
-
-
 
 async function getMyName() {
     try {
@@ -424,7 +485,11 @@ tracking = true;
 
  browser.runtime.sendMessage({ action: "unmute"  });
 
+if (!isPhone) {
+
  gamepad.requestPointerLock();
+
+}
 
 coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: activate`;
 
@@ -483,65 +548,67 @@ browser.webfuseSession.broadcastMessage(coordinates);
  browser.runtime.sendMessage(coordinates);}
   }
 
+    if (!isPhone) {
+        document.addEventListener('mousedown', () => {
 
-document.addEventListener('mousedown', () => {
-
-  glowOn();
-  if (!tracking) return;
-
-
-    isMouseDown = true;
+            glowOn();
+            if (!tracking) return;
 
 
-    if (downTimeout) clearTimeout(downTimeout);
-
- if (zoneId !== "lowerDZ"){
-
-    action = 'down';
+            isMouseDown = true;
 
 
-    updateTitle();
+            if (downTimeout) clearTimeout(downTimeout);
 
-}
+            if (zoneId !== "lowerDZ") {
+
+                action = 'down';
 
 
-  });
+                updateTitle();
+
+            }
 
 
+        });
 
 
 
-  document.addEventListener('mouseup', () => {
-
-  glowOff();
-  if (!tracking) return;
 
 
-    isMouseDown = false;
+        document.addEventListener('mouseup', () => {
+
+            glowOff();
+            if (!tracking) return;
 
 
-    if (downTimeout) clearTimeout(downTimeout);
+            isMouseDown = false;
 
 
-    downTimeout = setTimeout(() => {
+            if (downTimeout) clearTimeout(downTimeout);
 
 
-      if (!isMouseDown && zoneId !== "lowerDZ"){
+            downTimeout = setTimeout(() => {
 
 
-        action = 'up';
+                if (!isMouseDown && zoneId !== "lowerDZ") {
 
 
-        updateTitle();
+                    action = 'up';
 
 
-      }
+                    updateTitle();
 
 
-    }, 300);
+                }
 
 
-  });
+            }, 300);
+
+
+        });
+
+    }
 
 const setHighlight = (id) => {
   // Clear normal highlight from previous zone
@@ -580,7 +647,9 @@ const setHighlight = (id) => {
     setHighlight(zoneId);
   }
 
-  // ---------------- Pointer Lock ----------------
+    // ---------------- Pointer Lock ----------------
+    if (!isPhone) {
+
   gamepad.addEventListener("dblclick", () => {
     if (document.pointerLockElement === gamepad) {
 if(zoneId === "lowerDZ"){
@@ -654,7 +723,15 @@ squareY = (e.clientY - rect.top)  * scale.y;
     updateSquare();
     updateTitle();
     checkZones();
+
+    if (zoneId === "lowerDZ" && tracking) {
+        showTooltip(squareX, squareY);
+    } else {
+        hideTooltip();
+    }
+
 });
+}
 
   // ---------------- Touch support ----------------
 if (isPhone) {
@@ -705,6 +782,7 @@ if (dist > radius) {
   updateSquare();
   updateTitle();
 };
+
 </script>
 
 </body>
