@@ -29,6 +29,7 @@ html, body {
   top:calc(50% - 350px);
 zoom:1;
 opacity:0.5;
+  transform-origin: top left;
 }
 
 #startButton {
@@ -548,7 +549,8 @@ browser.webfuseSession.broadcastMessage(coordinates);
  browser.runtime.sendMessage(coordinates);}
   }
 
-    if (!isPhone) {
+if(!isPhone){
+
         document.addEventListener('mousedown', () => {
 
             glowOn();
@@ -735,8 +737,47 @@ squareY = (e.clientY - rect.top)  * scale.y;
 
   // ---------------- Touch support ----------------
 if (isPhone) {
-  gamepad.addEventListener('touchstart', () => { isDragging = true;glowOn(); });
-  gamepad.addEventListener('touchend', () => { isDragging = false;glowOff(); });
+  gamepad.addEventListener('touchstart', () => { isDragging = true;glowOn(); 
+            isMouseDown = true;
+
+
+            if (downTimeout) clearTimeout(downTimeout);
+
+            if (zoneId !== "lowerDZ") {
+
+                action = 'down';
+
+
+                updateTitle();
+
+            }
+
+            });
+  gamepad.addEventListener('touchend', () => { isDragging = false;glowOff(); 
+            isMouseDown = false;
+
+
+            if (downTimeout) clearTimeout(downTimeout);
+
+
+            downTimeout = setTimeout(() => {
+
+
+                if (!isMouseDown && zoneId !== "lowerDZ") {
+
+
+                    action = 'up';
+
+
+                    updateTitle();
+
+
+                }
+
+
+            }, 300);
+
+           });
   gamepad.addEventListener('touchmove', (e) => {
     if (!isDragging) return;
     const touch = e.touches[0];
