@@ -27,9 +27,9 @@ html, body {
   min-width: 600px;
   min-height: 600px;
   top:calc(50% - 350px);
-zoom:1;
 opacity:0.5;
   transform-origin: top left;
+
 }
 
 #startButton {
@@ -124,35 +124,6 @@ h3 {
   fill: rgba(255, 255, 255, 1);
 }
 
-
-#labelLayer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none; /* labels never capture mouse */
-  z-index: 20;
-}
-
-#labelLayer.hidden {
-  display: none;
-}
-
-#zones {  opacity:0.5; }
-
-.zoneLabel {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  font-family: sans-serif;
-  font-size: 18px;
-  font-weight: bold;
-  color: white;
-  background: rgba(0,0,0,1);
-  border: 1px solid #00a7d1;
-  border-radius: 6px;
-  padding: 4px 10px;
-  white-space: nowrap;
-  pointer-events: none; /* critical */
-}
-
 #closePopup {
   position: fixed;
   right: 12px;
@@ -201,6 +172,23 @@ h3 {
         stroke-width: 0%;
     }
 
+.svgLabelText {
+  fill: white;
+  font-family: sans-serif;
+  font-size: 18px;
+  font-weight: bold;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.svgLabelBox {
+  fill: rgba(0, 0, 0, 1);
+  stroke: #00a7d1;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
 </style>
 </head>
 <body>
@@ -210,6 +198,7 @@ h3 {
 <button id="startButton">Click To Unmute & Play</button>
 
   <svg id="zones" viewBox="0 0 600 600" width="100%" height="100%">
+  <g id="svgContent" opacity="0.5">
     <defs>
       <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
         <feDropShadow dx="5" dy="5" stdDeviation="4" flood-color="black"/>
@@ -232,6 +221,9 @@ h3 {
 </g>
     
     <circle id="safeZone" cx="300" cy="350" r="95" fill="none" stroke="rgb(0, 167, 209)" stroke-width="3" stroke-dasharray="4,4" filter="url(#shadow)" />
+</g>
+
+<g id="svgLabels" pointer-events="none"></g>
 
   </svg>
 
@@ -240,8 +232,6 @@ h3 {
   <div id="cursorBorder"></div>
   <div id="cursorDot"></div>
 </div>
-
-<div id="labelLayer"></div>
 
 <h3 id="title">X: 000, Y: 000, Action: up</h3>
 
@@ -254,36 +244,46 @@ h3 {
 <script>
 document.addEventListener("DOMContentLoaded", () => {
   const svg = document.getElementById("zones");
-  const layer = document.getElementById("labelLayer");
-  const container = document.getElementById("gamepad");
-  labelLayer.classList.add("hidden");
+  const labelGroup = document.getElementById("svgLabels");
 
   const cx = 300;
   const cy = 350;
   const ROT = 22.5 * Math.PI / 180;
 
-  function svgToScreen(x, y) {
-    const vb = svg.viewBox.baseVal;
-    const svgRect = svg.getBoundingClientRect();
-    const containerRect = container.getBoundingClientRect();
+function addSvgLabel(x, y, text) {
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  if (!text) return;
 
-    return {
-      x: ((x - vb.x) / vb.width) * svgRect.width + (svgRect.left - containerRect.left),
-      y: ((y - vb.y) / vb.height) * svgRect.height + (svgRect.top - containerRect.top)
-    };
-  }
+  const padX = 10;
+  const padY = 6;
 
-  function addLabel(x, y, text) {
-    const p = svgToScreen(x, y);
-    const d = document.createElement("div");
-    d.className = "zoneLabel";
-    d.style.left = `${p.x}px`;
-    d.style.top  = `${p.y}px`;
+  const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  t.setAttribute("x", x);
+  t.setAttribute("y", y);
+  t.textContent = text;
+  t.classList.add("svgLabelText");
 
-   d.textContent = text;
+  g.appendChild(t);
+  labelGroup.appendChild(g);
 
-    layer.appendChild(d);
-  }
+ 
+requestAnimationFrame(() => {
+  const bbox = t.getBBox();
+  if (!bbox.width) return;
+
+  const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  r.setAttribute("x", bbox.x - padX);
+  r.setAttribute("y", bbox.y - padY);
+  r.setAttribute("width", bbox.width + padX * 2);
+  r.setAttribute("height", bbox.height + padY * 2);
+  r.setAttribute("rx", 6);
+  r.setAttribute("ry", 6);
+  r.classList.add("svgLabelBox");
+
+  g.insertBefore(r, t);
+});
+
+}
 
   function getPathCentroid(path) {
     const len = path.getTotalLength();
@@ -300,17 +300,24 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function buildLabels() {
-    layer.innerHTML = "";
+    labelGroup.innerHTML = "";
 
     // Center / Up / Down
-    addLabel(cx, cy, browser.webfuseSession.env.MIDDLE);
-    addLabel(cx, cy - 45, browser.webfuseSession.env.UPPER);
-    addLabel(cx, cy + 45, browser.webfuseSession.env.LOWER);
+    addSvgLabel(cx, cy, browser.webfuseSession.env.MIDDLE);
+    addSvgLabel(cx, cy - 45, browser.webfuseSession.env.UPPER);
+    addSvgLabel(cx, cy + 45, browser.webfuseSession.env.LOWER);
 
-    // Map old Z1-Z8 to compass directions
-    const compassLabels = [browser.webfuseSession.env.SE,browser.webfuseSession.env.S,browser.webfuseSession.env.SW,browser.webfuseSession.env.W,browser.webfuseSession.env.NW,browser.webfuseSession.env.N,browser.webfuseSession.env.NE,browser.webfuseSession.env.E];
+    const compassLabels = [
+      browser.webfuseSession.env.SE,
+      browser.webfuseSession.env.S,
+      browser.webfuseSession.env.SW,
+      browser.webfuseSession.env.W,
+      browser.webfuseSession.env.NW,
+      browser.webfuseSession.env.N,
+      browser.webfuseSession.env.NE,
+      browser.webfuseSession.env.E
+    ];
 
-    // Outer wedges
     for (let i = 0; i < 8; i++) {
       const path = document.getElementById(`outer${i}`);
       if (!path) continue;
@@ -320,13 +327,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const x = c.x * Math.cos(ROT) - c.y * Math.sin(ROT) + cx;
       const y = c.x * Math.sin(ROT) + c.y * Math.cos(ROT) + cy;
 
-      addLabel(x, y, compassLabels[i]); // <-- changed here
+      addSvgLabel(x, y, compassLabels[i]);
     }
-}
-
+  }
 
   buildLabels();
-  window.addEventListener("resize", buildLabels);
 });
 </script>
 
@@ -362,7 +367,6 @@ const lowerDZ = document.getElementById("lowerDZ");
 const container = document.getElementById("container");
 
 lowerDZ.classList.add("permaHighlight");
-  const layer = document.getElementById("labelLayer");
 
 function getDeviceType() {
   // Modern browsers (Chromium, some WebViews)
@@ -391,10 +395,13 @@ function getDeviceType() {
     }
 
 
+
   const gamepad = document.getElementById('gamepad');
   const square = document.getElementById('cursorSquare');
   const title = document.getElementById('title');
     let zoneId = null;
+
+if(isPhone){gamepad.style.transform='scale(0.6)'; gamepad.style.top='calc(50% - 210px)'; gamepad.style.left='calc(50% - 210px)'; }
 
 const tooltip = document.getElementById("quadrantTooltip");
 
@@ -482,8 +489,7 @@ const start = () => {
  startButton.style.display = "none";
 tracking = true;
 
-  labelLayer.classList.remove("hidden");
-
+labelGroup.style.display = "";    
  browser.runtime.sendMessage({ action: "unmute"  });
 
 if (!isPhone) {
@@ -656,7 +662,7 @@ const setHighlight = (id) => {
     if (document.pointerLockElement === gamepad) {
 if(zoneId === "lowerDZ"){
 
-  labelLayer.classList.add("hidden");
+labelGroup.style.display = "none"; // hide
 
 coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: turnoff`;
 
