@@ -14,19 +14,22 @@ html, body {
   padding: 0;
 }
 
+
+body {
+  display: flex;
+  align-items: center;      /* vertical centering */
+  justify-content: center;  /* horizontal centering */
+}
+
 #gamepad {
   position: relative;
   aspect-ratio: 1 / 1;
   width: 600px;
-  max-width: 600px;
-  margin: auto;
+  height: 600px;
   background-color: transparent;
   overflow: hidden;
   touch-action: none;
   border-radius: 12px;
-  min-width: 600px;
-  min-height: 600px;
-  top:calc(50% - 350px);
 opacity:0.5;
   transform-origin: top left;
 
@@ -189,6 +192,26 @@ h3 {
   pointer-events: none;
 }
 
+#dragButton {
+  position: absolute;
+  left: 12px;
+  top: 350px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: rgba(0,0,0,0.75);
+  border: 2px solid #00a7d1;
+  border-radius: 10px;
+  cursor: grab;
+  z-index: 10001;
+}
+
+#dragButton.active {
+  background: rgba(0,167,209,1);
+  cursor: grabbing;
+}
 </style>
 </head>
 <body>
@@ -234,6 +257,8 @@ h3 {
 </div>
 
 <h3 id="title">X: 000, Y: 000, Action: up</h3>
+
+<button id="dragButton">Drag</button>
 
 <button id="closePopup">Close</button>
 
@@ -397,11 +422,78 @@ function getDeviceType() {
 
 
   const gamepad = document.getElementById('gamepad');
+
+// ---------------- DRAG MODE ----------------
+const dragButton = document.getElementById("dragButton");
+
+let dragEnabled = false;
+let draggingPad = false;
+let dragStartX = 0;
+let dragStartY = 0;
+let padX = 0;
+let padY = 0;
+
+dragButton.addEventListener("click", () => {
+  dragEnabled = !dragEnabled;
+  dragButton.classList.toggle("active", dragEnabled);
+  dragButton.textContent = dragEnabled ? "Done" : "Drag";
+});
+
+function startDrag(x, y) {
+  draggingPad = true;
+  dragStartX = x - padX;
+  dragStartY = y - padY;
+}
+
+function doDrag(x, y) {
+  if (!draggingPad) return;
+  padX = x - dragStartX;
+  padY = y - dragStartY;
+if(isPhone){
+  gamepad.style.transform = `translate(${padX}px, ${padY}px) scale(0.6)`;}
+else { gamepad.style.transform = `translate(${padX}px, ${padY}px)`;}
+}
+
+function endDrag() {
+  draggingPad = false;
+}
+
+// Mouse
+document.addEventListener("mousedown", (e) => {
+  if (!dragEnabled) return;
+  if (!gamepad.contains(e.target)) return;
+  startDrag(e.clientX, e.clientY);
+});
+
+document.addEventListener("mousemove", (e) => {
+  if (!dragEnabled) return;
+  doDrag(e.clientX, e.clientY);
+});
+
+document.addEventListener("mouseup", endDrag);
+
+// Touch
+document.addEventListener("touchstart", (e) => {
+  if (!dragEnabled) return;
+  if (!gamepad.contains(e.target)) return;
+  const t = e.touches[0];
+  startDrag(t.clientX, t.clientY);
+}, { passive: false });
+
+document.addEventListener("touchmove", (e) => {
+  if (!dragEnabled) return;
+  const t = e.touches[0];
+  doDrag(t.clientX, t.clientY);
+  e.preventDefault();
+}, { passive: false });
+
+document.addEventListener("touchend", endDrag);
+
   const square = document.getElementById('cursorSquare');
   const title = document.getElementById('title');
     let zoneId = null;
 
-if(isPhone){gamepad.style.transform='scale(0.6)'; gamepad.style.top='calc(50% - 210px)'; gamepad.style.left='calc(50% - 210px)'; }
+if(isPhone){gamepad.style.transform='scale(0.6)'; }
 
 const tooltip = document.getElementById("quadrantTooltip");
 
