@@ -125,6 +125,15 @@ button:hover { background: #444; }
   background: #c55;
 }
 
+    #livePlayerOrder {
+        margin-top: 24px;
+        font-size: 32px;
+        font-weight: bold;
+        text-align: left;
+        line-height: 1.4;
+        color: #fff;
+    }
+
 </style>
 </head>
 
@@ -134,31 +143,33 @@ button:hover { background: #444; }
 
 <div id="videoContainer">
 
-  <!-- PARTICIPANT WIDGET -->
-  <div id="participantWidget">
-    <h1>Select Players</h1>
-    <h3>Order is preserved (max 4)</h3>
+    <!-- PARTICIPANT WIDGET -->
+    <div id="participantWidget">
+        <h1>Select Players</h1>
+        <h3>Order is preserved (max 4)</h3>
 
-    <select id="participantDropdown" multiple></select>
+        <select id="participantDropdown" multiple></select>
 
-    <div id="forceHostRow">
-      <label>
-        <input type="checkbox" id="forceHost">
-        Lock Anthony DeVergillo as Player 1
-      </label>
+        <div id="forceHostRow">
+            <label>
+                <input type="checkbox" id="forceHost">
+                Lock Anthony DeVergillo as Player 1
+            </label>
+        </div>
+
+        <div id="playerOrder"><em>No players selected</em></div>
+
+        <button id="passPopupButton">Change Players</button>
+        <button id="pausePlayersButton" class="pause">Pause Players</button>
     </div>
 
-    <div id="playerOrder"><em>No players selected</em></div>
+    <!-- CONTROLS -->
+    <div id="controlsRow">
+        <button id="startScreensharing">Start Screensharing</button>
+        <button id="openParticipantWidget">Choose Players</button>
+    </div>
 
-    <button id="passPopupButton">Change Players</button>
-    <button id="pausePlayersButton" class="pause">Pause Players</button>
-  </div>
-
-  <!-- CONTROLS -->
-  <div id="controlsRow">
-    <button id="startScreensharing">Start Screensharing</button>
-    <button id="openParticipantWidget">Choose Players</button>
-  </div>
+    <div id="livePlayerOrder"></div>
 
 </div>
 
@@ -209,20 +220,28 @@ document.getElementById("endSessionButton").addEventListener("click", async () =
 
   forceHost.addEventListener("change", renderOrder);
 
-  function renderOrder() {
-    let finalOrder = [];
-    if (forceHost.checked) finalOrder.push(HOST_NAME);
-    finalOrder.push(...selectedNames);
+    function renderOrder() {
+        let finalOrder = [];
+        if (forceHost.checked) finalOrder.push(HOST_NAME);
+        finalOrder.push(...selectedNames);
 
-    if (!finalOrder.length) {
-      orderDiv.innerHTML = "<em>No players selected</em>";
-      return;
+        if (!finalOrder.length) {
+            orderDiv.innerHTML = "<em>No players selected</em>";
+            document.getElementById("livePlayerOrder").innerHTML = "";
+            return;
+        }
+
+        const formatted = finalOrder.map((n, i) =>
+            `${i + 1}. ${formatName(n)}`
+        ).join("<br>");
+
+        // Small widget view
+        orderDiv.innerHTML =
+            "<strong>Turn order:</strong><br>" + formatted;
+
+        // Big live view
+        document.getElementById("livePlayerOrder").innerHTML = formatted;
     }
-
-    orderDiv.innerHTML =
-      "<strong>Turn order:</strong><br>" +
-      finalOrder.map((n, i) => `${i + 1}. ${n}`).join("<br>");
-  }
 
   document.getElementById("startScreensharing").onclick = () => {
     browser?.webfuseSession?.startScreensharing?.();
@@ -243,6 +262,15 @@ document.getElementById("endSessionButton").addEventListener("click", async () =
         });
     }
   });
+
+    function formatName(name) {
+        const parts = name.trim().split(/\s+/);
+        if (parts.length === 1) return parts[0];
+
+        const first = parts[0];
+        const lastInitial = parts[parts.length - 1][0];
+        return `${first} ${lastInitial}.`;
+    }
 
   document.getElementById("passPopupButton").onclick = () => {
     browser.runtime.sendMessage('width'+(window.innerWidth)+'|height'+(window.innerHeight));
