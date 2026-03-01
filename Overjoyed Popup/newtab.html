@@ -157,8 +157,6 @@ button:hover { background: #444; }
             </label>
         </div>
 
-        <div id="playerOrder"><em>No players selected</em></div>
-
         <button id="passPopupButton">Change Players</button>
         <button id="pausePlayersButton" class="pause">Pause Players</button>
     </div>
@@ -180,7 +178,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const widget = document.getElementById("participantWidget");
   const openBtn = document.getElementById("openParticipantWidget");
   const dropdown = document.getElementById("participantDropdown");
-  const orderDiv = document.getElementById("playerOrder");
   const forceHost = document.getElementById("forceHost");
   let selectedNames = [];
 
@@ -226,7 +223,6 @@ document.getElementById("endSessionButton").addEventListener("click", async () =
         finalOrder.push(...selectedNames);
 
         if (!finalOrder.length) {
-            orderDiv.innerHTML = "<em>No players selected</em>";
             document.getElementById("livePlayerOrder").innerHTML = "";
             return;
         }
@@ -235,9 +231,6 @@ document.getElementById("endSessionButton").addEventListener("click", async () =
             `${i + 1}. ${formatName(n)}`
         ).join("<br>");
 
-        // Small widget view
-        orderDiv.innerHTML =
-            "<strong>Turn order:</strong><br>" + formatted;
 
         // Big live view
         document.getElementById("livePlayerOrder").innerHTML = formatted;
