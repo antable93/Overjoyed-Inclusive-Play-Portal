@@ -1,5 +1,5 @@
 let participantNames = [];  // list of all names
-let myName = "Anthony DeVergillo";          // your own name from the session
+let myName = "Anthony at Jett Foundation";          // your own name from the session
 let selectedPlayers = [];   // names chosen by host
 let vdoTabId = null;
 
@@ -252,7 +252,7 @@ try {
 });
 
 function isHost() {
-    return myName && myName.toLowerCase() === "anthony devergillo";
+    return myName && myName.toLowerCase() === "anthony at jett foundation";
 }
 
 //STEP 2 --- get participants and log their names
@@ -309,19 +309,20 @@ await sleep(100); // 100ms delay
 await sleep(500); // 100ms delay
   
 
-if (!myName.toLowerCase().includes("devergillo")) {
+if (!myName.toLowerCase().includes("anthony at jett foundation")) {
         try {
 await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&proaudio");
             console.log("Tab opened successfully");
         } catch (err) {
             console.error("Failed to open tab:", err);
-        }
+        }     
+  await browser.browserAction.openPopup();
+
 }
 
-       await browser.browserAction.openPopup();
     } 
 
-if (!myName.toLowerCase().includes("devergillo")) {
+if (!myName.toLowerCase().includes("anthony at jett foundation")) {
 
 await sleep(500);
 

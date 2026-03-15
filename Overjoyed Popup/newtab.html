@@ -153,7 +153,7 @@ button:hover { background: #444; }
         <div id="forceHostRow">
             <label>
                 <input type="checkbox" id="forceHost">
-                Lock Anthony DeVergillo as Player 1
+                Lock Host as Player 1
             </label>
         </div>
 
@@ -174,7 +174,7 @@ button:hover { background: #444; }
 <script>
 document.addEventListener("DOMContentLoaded", () => {
 
-  const HOST_NAME = "Anthony DeVergillo";
+  const HOST_NAME = "Anthony at Jett Foundation";
   const widget = document.getElementById("participantWidget");
   const openBtn = document.getElementById("openParticipantWidget");
   const dropdown = document.getElementById("participantDropdown");
@@ -262,7 +262,9 @@ document.getElementById("endSessionButton").addEventListener("click", async () =
 
         const first = parts[0];
         const lastInitial = parts[parts.length - 1][0];
-        return `${first} ${lastInitial}.`;
+      if (name !== "Anthony at Jett Foundation"){
+  return `${first} ${lastInitial}.`;}
+else {return "HOST - Anthony";}
     }
 
   document.getElementById("passPopupButton").onclick = () => {
