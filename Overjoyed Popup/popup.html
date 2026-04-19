@@ -132,6 +132,12 @@ h3 {
   fill: rgba(255, 255, 255, 1);
 }
 
+.permaHighlight.highlight {
+  fill: rgba(0, 200, 255, 1);
+  stroke: white;
+  stroke-width: 3px;
+}
+
 #closePopup {
   position: fixed;
   right: 12px;
@@ -195,6 +201,28 @@ h3 {
   stroke: #00a7d1;
   stroke-width: 1.5;
   pointer-events: none;
+}
+
+.exitLabelBox {
+  fill: url(#holdGradient);
+}
+
+.exitLabelBox.isActive {
+  stroke: #00c8ff;
+  stroke-width: 3;
+}
+
+.exitHoldTarget {
+  cursor: pointer;
+}
+
+#exitLabelOverlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 60;
 }
 
 #dragButton {
@@ -261,13 +289,25 @@ h3 {
   <div id="cursorDot"></div>
 </div>
 
+<svg id="exitLabelOverlay" viewBox="0 0 600 600" width="100%" height="100%">
+  <defs>
+    <linearGradient id="holdGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00a7d1"/>
+      <stop offset="0%" stop-color="#00a7d1" id="holdFillBlue"/>
+      <stop offset="0%" stop-color="#000000" id="holdFillBlack"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </linearGradient>
+  </defs>
+  <g id="exitLabelGroup"></g>
+</svg>
+
 <h3 id="title">X: 000, Y: 000, Action: up</h3>
 
 <button id="dragButton">Drag</button>
 
 <button id="closePopup">Close</button>
 
-<div id="quadrantTooltip">Double Click to Exit</div>
+<div id="quadrantTooltip">Hold Click 2s to Exit</div>
 
 </div>
 
@@ -275,6 +315,10 @@ h3 {
 document.addEventListener("DOMContentLoaded", () => {
   const svg = document.getElementById("zones");
   const labelGroup = document.getElementById("svgLabels");
+  const exitLabelGroup = document.getElementById("exitLabelGroup");
+  const exitLabelOverlay = document.getElementById("exitLabelOverlay");
+  labelGroup.style.visibility = "hidden";
+  exitLabelOverlay.style.visibility = "hidden";
 
   const cx = 300;
   const cy = 350;
@@ -315,6 +359,43 @@ requestAnimationFrame(() => {
 
 }
 
+function addExitLabel(x, y, text) {
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  if (!text) return;
+
+  const padX = 10;
+  const padY = 6;
+
+  g.classList.add("exitHoldTarget");
+  g.setAttribute("pointer-events", "all");
+
+  const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  t.setAttribute("x", x);
+  t.setAttribute("y", y);
+  t.textContent = text;
+  t.classList.add("svgLabelText");
+
+  g.appendChild(t);
+  exitLabelGroup.appendChild(g);
+
+  requestAnimationFrame(() => {
+    const bbox = t.getBBox();
+    if (!bbox.width) return;
+
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    r.setAttribute("x", bbox.x - padX);
+    r.setAttribute("y", bbox.y - padY);
+    r.setAttribute("width", bbox.width + padX * 2);
+    r.setAttribute("height", bbox.height + padY * 2);
+    r.setAttribute("rx", 6);
+    r.setAttribute("ry", 6);
+    r.classList.add("svgLabelBox");
+    r.classList.add("exitLabelBox");
+
+    g.insertBefore(r, t);
+  });
+}
+
   function getPathCentroid(path) {
     const len = path.getTotalLength();
     let sx = 0, sy = 0;
@@ -331,11 +412,12 @@ requestAnimationFrame(() => {
 
   function buildLabels() {
     labelGroup.innerHTML = "";
+    exitLabelGroup.innerHTML = "";
 
     // Center / Up / Down
     addSvgLabel(cx, cy, browser.webfuseSession.env.MIDDLE);
     addSvgLabel(cx, cy - 45, browser.webfuseSession.env.UPPER);
-    addSvgLabel(cx, cy + 45, browser.webfuseSession.env.LOWER);
+    addExitLabel(cx, cy + 45, "Exit (Hold)");
 
     const compassLabels = [
       browser.webfuseSession.env.SE,
@@ -361,6 +443,7 @@ requestAnimationFrame(() => {
     }
   }
 
+  window.rebuildOverjoyedLabels = buildLabels;
   buildLabels();
 });
 </script>
@@ -496,6 +579,8 @@ document.addEventListener("touchend", endDrag);
 
   const square = document.getElementById('cursorSquare');
   const title = document.getElementById('title');
+  const labelGroup = document.getElementById('svgLabels');
+  const exitLabelOverlay = document.getElementById('exitLabelOverlay');
     let zoneId = null;
 
 if(isPhone){gamepad.style.transform='scale(0.6)'; }
@@ -516,15 +601,19 @@ function hideTooltip() {
   let squareY = gamepad.clientHeight * (350/600);
   let lastHighlight = null;
   let tracking = false;
-  let action = 'up';
   let isDragging = false;
-  let coordinates = "";
-let isMouseDown = false;
-let downTimeout = null;
+  let holdTimer = null;
+  let exitLabelHoverActive = false;
+  let exitLabelHoldActive = false;
+  let seq = 0;
+  let lastSentPayload = "";
+  let leftDown = false;
+  let rightDown = false;
 let playerNum = '1';
 let playerName = '';
 
 const startButton = document.getElementById("startButton");
+const exitHoldTarget = document.querySelector("#exitLabelGroup .exitHoldTarget");
 
 let myName = '';
 
@@ -582,11 +671,204 @@ browser.browserAction.resizePopup(overlayWidth,overlayHeight);
 
 });
 
+function actionText() {
+  return `seq:${seq} left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
+}
+
+function buildPayload() {
+  return `${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${actionText()}`;
+}
+
+function resetHoldProgress() {
+  const holdFillBlue = document.getElementById("holdFillBlue");
+  const holdFillBlack = document.getElementById("holdFillBlack");
+  if (holdFillBlue) {
+    holdFillBlue.setAttribute("offset", "0%");
+  }
+  if (holdFillBlack) {
+    holdFillBlack.setAttribute("offset", "0%");
+  }
+}
+
+function startHoldProgress() {
+  const holdFillBlue = document.getElementById("holdFillBlue");
+  const holdFillBlack = document.getElementById("holdFillBlack");
+  if (!holdFillBlue || !holdFillBlack) {
+    return;
+  }
+  holdFillBlue.setAttribute("offset", "0%");
+  holdFillBlack.setAttribute("offset", "0%");
+
+  const startedAt = performance.now();
+
+  function animate(now) {
+    const progress = Math.min((now - startedAt) / 2000, 1);
+    const offset = `${progress * 100}%`;
+    holdFillBlue.setAttribute("offset", offset);
+    holdFillBlack.setAttribute("offset", offset);
+
+    if (progress < 1 && (((leftDown || rightDown) && zoneId === "lowerDZ") || exitLabelHoldActive)) {
+      requestAnimationFrame(animate);
+    }
+  }
+
+  requestAnimationFrame(animate);
+}
+
+function clearHoldTimer() {
+  if (holdTimer) {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  }
+
+  resetHoldProgress();
+}
+
+function updateExitLabelHighlight() {
+  const exitLabelRect = document.querySelector("#exitLabelGroup .exitLabelBox");
+  if (!exitLabelRect) {
+    return;
+  }
+
+  const shouldHighlight = zoneId === "lowerDZ" || exitLabelHoverActive || exitLabelHoldActive;
+  exitLabelRect.classList.toggle("isActive", shouldHighlight);
+}
+
+function exitOverjoyed() {
+  labelGroup.style.visibility = "hidden";
+  exitLabelOverlay.style.visibility = "hidden";
+  leftDown = false;
+  rightDown = false;
+  exitLabelHoverActive = false;
+  exitLabelHoldActive = false;
+  clearHoldTimer();
+  sendState(true);
+
+  if (document.pointerLockElement && !isPhone) {
+    document.exitPointerLock();
+  }
+
+  startButton.style.display = "block";
+  tracking = false;
+
+  const cx = gamepad.clientWidth / 2;
+  const cy = gamepad.clientHeight * (350/600);
+  squareX = cx;
+  squareY = cy;
+  updateSquare();
+  checkZones();
+  updateExitLabelHighlight();
+}
+
+function syncHoldExitState() {
+  if ((zoneId === "lowerDZ" && (leftDown || rightDown)) || exitLabelHoldActive) {
+    if (holdTimer) {
+      return;
+    }
+
+    startHoldProgress();
+    holdTimer = setTimeout(() => {
+      if (((leftDown || rightDown) && zoneId === "lowerDZ") || exitLabelHoldActive) {
+        exitOverjoyed();
+      }
+    }, 2000);
+    return;
+  }
+
+  clearHoldTimer();
+}
+
+function startExitLabelHold(event) {
+  if (!tracking) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+  exitLabelHoldActive = true;
+  updateExitLabelHighlight();
+  syncHoldExitState();
+}
+
+function stopExitLabelHold(event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  exitLabelHoldActive = false;
+  updateExitLabelHighlight();
+  syncHoldExitState();
+}
+
+function startExitLabelHover(event) {
+  if (event) {
+    event.stopPropagation();
+  }
+
+  exitLabelHoverActive = true;
+  updateExitLabelHighlight();
+}
+
+function stopExitLabelHover(event) {
+  if (event) {
+    event.stopPropagation();
+  }
+
+  exitLabelHoverActive = false;
+  updateExitLabelHighlight();
+}
+
+function sendState(force = false) {
+  if (!tracking || playerNum === '') {
+    return;
+  }
+
+  const nextPayloadBase = `${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
+  if (!force && nextPayloadBase === lastSentPayload) {
+    return;
+  }
+
+  seq += 1;
+
+  const payload = buildPayload();
+  lastSentPayload = nextPayloadBase;
+
+  browser.webfuseSession.broadcastMessage(payload);
+  browser.runtime.sendMessage(payload);
+}
+
+function setButtonState(button, isDown) {
+  if (button === 0) {
+    leftDown = isDown;
+  } else if (button === 2) {
+    rightDown = isDown;
+  } else {
+    return;
+  }
+
+  if (leftDown || rightDown) {
+    glowOn();
+  } else {
+    glowOff();
+  }
+
+  syncHoldExitState();
+  sendState(true);
+}
+
 const start = () => {
  startButton.style.display = "none";
 tracking = true;
 
-labelGroup.style.display = "";    
+labelGroup.style.visibility = "visible";
+ exitLabelOverlay.style.visibility = isPhone ? "hidden" : "visible";
+ if (typeof window.rebuildOverjoyedLabels === "function") {
+   requestAnimationFrame(() => window.rebuildOverjoyedLabels());
+ }
+ exitLabelHoverActive = false;
+ exitLabelHoldActive = false;
+ clearHoldTimer();
  browser.runtime.sendMessage({ action: "unmute"  });
 
 if (!isPhone) {
@@ -595,10 +877,7 @@ if (!isPhone) {
 
 }
 
-coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: activate`;
-
-browser.webfuseSession.broadcastMessage(coordinates);
- browser.runtime.sendMessage(coordinates);
+sendState(true);
 };
 
 if (isPhone) {
@@ -615,6 +894,17 @@ if (isPhone) {
   startButton.addEventListener("click", start);
 }
 
+if (exitHoldTarget) {
+  exitHoldTarget.addEventListener("mouseenter", startExitLabelHover);
+  exitHoldTarget.addEventListener("mouseleave", stopExitLabelHover);
+  exitHoldTarget.addEventListener("mousedown", startExitLabelHold);
+  exitHoldTarget.addEventListener("mouseup", stopExitLabelHold);
+  exitHoldTarget.addEventListener("mouseleave", stopExitLabelHold);
+  exitHoldTarget.addEventListener("touchstart", startExitLabelHold, { passive: false });
+  exitHoldTarget.addEventListener("touchend", stopExitLabelHold, { passive: false });
+  exitHoldTarget.addEventListener("touchcancel", stopExitLabelHold, { passive: false });
+}
+
 
 
 // This handles centering cross-browser
@@ -624,6 +914,8 @@ document.addEventListener('pointerlockchange', () => {
     squareX = gamepad.clientWidth / 2;
     squareY = gamepad.clientHeight * (350/600); // match your safe zone
     updateSquare();
+    checkZones();
+    sendState(true);
 
   }
 else {  startButton.style.display = "block";
@@ -644,80 +936,34 @@ function glowOff() {
   }
 
   const updateTitle = () => {
-    if(playerNum !== ''){
-     
-coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${action}`;
-
-browser.webfuseSession.broadcastMessage(coordinates);
- browser.runtime.sendMessage(coordinates);}
+    title.textContent = `X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, ${actionText()}`;
+    sendState();
   }
 
 if(!isPhone){
 
-        document.addEventListener('mousedown', () => {
+      document.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+      });
 
+      document.addEventListener('mousedown', (e) => {
             glowOn();
             if (!tracking) return;
-
-
-            isMouseDown = true;
-
-
-            if (downTimeout) clearTimeout(downTimeout);
-
-            if (zoneId !== "lowerDZ") {
-
-                action = 'down';
-
-
-                updateTitle();
-
-            }
-
-
+        checkZones();
+        setButtonState(e.button, true);
         });
 
-
-
-
-
-        document.addEventListener('mouseup', () => {
-
+    document.addEventListener('mouseup', (e) => {
             glowOff();
             if (!tracking) return;
-
-
-            isMouseDown = false;
-
-
-            if (downTimeout) clearTimeout(downTimeout);
-
-
-            downTimeout = setTimeout(() => {
-
-
-                if (!isMouseDown && zoneId !== "lowerDZ") {
-
-
-                    action = 'up';
-
-
-                    updateTitle();
-
-
-                }
-
-
-            }, 300);
-
-
+      setButtonState(e.button, false);
         });
 
     }
 
 const setHighlight = (id) => {
   // Clear normal highlight from previous zone
-  if (lastHighlight && lastHighlight !== lowerDZ) {
+  if (lastHighlight) {
     lastHighlight.classList.remove("highlight");
   }
     
@@ -725,12 +971,14 @@ const setHighlight = (id) => {
   if (id) {
     const el = document.getElementById(id);
 
-    if (el && el !== lowerDZ) {
+    if (el) {
       el.classList.add("highlight");
       lastHighlight = el;
     } else {
       lastHighlight = null;
     }
+  } else {
+    lastHighlight = null;
   }
 };
 
@@ -750,36 +998,12 @@ const setHighlight = (id) => {
       zoneId = "outer" + Math.floor(angle / (Math.PI/4));
     }
     setHighlight(zoneId);
+    updateExitLabelHighlight();
+    syncHoldExitState();
   }
 
     // ---------------- Pointer Lock ----------------
     if (!isPhone) {
-
-  gamepad.addEventListener("dblclick", () => {
-    if (document.pointerLockElement === gamepad) {
-if(zoneId === "lowerDZ"){
-
-labelGroup.style.display = "none"; // hide
-
-coordinates=`${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: turnoff`;
-
-browser.webfuseSession.broadcastMessage(coordinates);
- browser.runtime.sendMessage(coordinates);
-
-      document.exitPointerLock();
-
-    startButton.style.display = "block";
-
-        // Center square on the circle center
-        const cx = gamepad.clientWidth / 2;
-        const cy = gamepad.clientHeight * (350/600); // match your safe zone
-        squareX = cx;
-        squareY = cy;
-        updateSquare();
-
-}
-    } 
-  });
 
 document.addEventListener("mousemove", (e) => {
 
@@ -840,47 +1064,22 @@ squareY = (e.clientY - rect.top)  * scale.y;
 
   // ---------------- Touch support ----------------
 if (isPhone) {
-  gamepad.addEventListener('touchstart', () => { isDragging = true;glowOn(); 
-            isMouseDown = true;
-
-
-            if (downTimeout) clearTimeout(downTimeout);
-
-            if (zoneId !== "lowerDZ") {
-
-                action = 'down';
-
-
-                updateTitle();
-
-            }
-
-            });
-  gamepad.addEventListener('touchend', () => { isDragging = false;glowOff(); 
-            isMouseDown = false;
-
-
-            if (downTimeout) clearTimeout(downTimeout);
-
-
-            downTimeout = setTimeout(() => {
-
-
-                if (!isMouseDown && zoneId !== "lowerDZ") {
-
-
-                    action = 'up';
-
-
-                    updateTitle();
-
-
-                }
-
-
-            }, 300);
-
-           });
+  gamepad.addEventListener('touchstart', (e) => {
+    glowOn();
+    if (!tracking) return;
+    isDragging = true;
+    rightDown = false;
+    checkZones();
+    setButtonState(0, true);
+    e.preventDefault();
+  }, {passive:false});
+  gamepad.addEventListener('touchend', (e) => {
+    glowOff();
+    isDragging = false;
+    rightDown = false;
+    setButtonState(0, false);
+    e.preventDefault();
+  }, {passive:false});
   gamepad.addEventListener('touchmove', (e) => {
     if (!isDragging) return;
     const touch = e.touches[0];
@@ -916,14 +1115,28 @@ if (dist > radius) {
   }, {passive:false});
 }
 
+  window.addEventListener('blur', () => {
+    leftDown = false;
+    rightDown = false;
+    exitLabelHoverActive = false;
+    exitLabelHoldActive = false;
+    glowOff();
+    clearHoldTimer();
+    updateExitLabelHighlight();
+    sendState(true);
+  });
+
   window.addEventListener('resize', () => {
     squareX = gamepad.clientWidth / 2;
-    squareY = gamepad.clientHeight / 2;
+    squareY = gamepad.clientHeight * (350/600);
     updateSquare();
     checkZones();
+    updateExitLabelHighlight();
+    sendState(true);
   });
 
   updateSquare();
+  updateExitLabelHighlight();
   updateTitle();
 };
 
