@@ -323,6 +323,61 @@ document.addEventListener("DOMContentLoaded", () => {
   const cx = 300;
   const cy = 350;
   const ROT = 22.5 * Math.PI / 180;
+  const inactiveCompassLabel = "inactive";
+
+function getCompassLabels() {
+  return [
+    browser.webfuseSession.env.SE,
+    browser.webfuseSession.env.S,
+    browser.webfuseSession.env.SW,
+    browser.webfuseSession.env.W,
+    browser.webfuseSession.env.NW,
+    browser.webfuseSession.env.N,
+    browser.webfuseSession.env.NE,
+    browser.webfuseSession.env.E
+  ];
+}
+
+function isInactiveCompassLabel(text) {
+  return String(text ?? "").trim().toLowerCase() === inactiveCompassLabel;
+}
+
+function isOuterQuadrantEnabled(index) {
+  const compassLabels = getCompassLabels();
+  return !isInactiveCompassLabel(compassLabels[index]);
+}
+
+function applyQuadrantVisibility() {
+  for (let i = 0; i < 8; i++) {
+    const path = document.getElementById(`outer${i}`);
+    if (!path) continue;
+    path.style.display = isOuterQuadrantEnabled(i) ? "" : "none";
+  }
+}
+
+window.isOverjoyedOuterQuadrantEnabled = (zoneIdOrIndex) => {
+  const index = typeof zoneIdOrIndex === "number"
+    ? zoneIdOrIndex
+    : Number(String(zoneIdOrIndex).replace("outer", ""));
+
+  if (!Number.isInteger(index) || index < 0 || index > 7) {
+    return true;
+  }
+
+  return isOuterQuadrantEnabled(index);
+};
+
+window.getOverjoyedActiveOuterQuadrants = () => {
+  const activeZones = [];
+
+  for (let i = 0; i < 8; i++) {
+    if (isOuterQuadrantEnabled(i)) {
+      activeZones.push(`outer${i}`);
+    }
+  }
+
+  return activeZones;
+};
 
 function addSvgLabel(x, y, text) {
   const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
@@ -413,26 +468,18 @@ function addExitLabel(x, y, text) {
   function buildLabels() {
     labelGroup.innerHTML = "";
     exitLabelGroup.innerHTML = "";
+    applyQuadrantVisibility();
 
     // Center / Up / Down
     addSvgLabel(cx, cy, browser.webfuseSession.env.MIDDLE);
     addSvgLabel(cx, cy - 45, browser.webfuseSession.env.UPPER);
     addExitLabel(cx, cy + 45, "Exit (Hold)");
 
-    const compassLabels = [
-      browser.webfuseSession.env.SE,
-      browser.webfuseSession.env.S,
-      browser.webfuseSession.env.SW,
-      browser.webfuseSession.env.W,
-      browser.webfuseSession.env.NW,
-      browser.webfuseSession.env.N,
-      browser.webfuseSession.env.NE,
-      browser.webfuseSession.env.E
-    ];
+    const compassLabels = getCompassLabels();
 
     for (let i = 0; i < 8; i++) {
       const path = document.getElementById(`outer${i}`);
-      if (!path) continue;
+      if (!path || isInactiveCompassLabel(compassLabels[i])) continue;
 
       const c = getPathCentroid(path);
 
@@ -473,7 +520,7 @@ document.getElementById("closePopup").addEventListener("click", () => {
   browser.browserAction.closePopup();
 });
 
-    if (browser.webfuseSession.env.safeZone = "on") { document.getElementById("safeZone").style.strokeWidth = "3"; }
+    if (browser.webfuseSession.env.safeZone === "on") { document.getElementById("safeZone").style.strokeWidth = "3"; }
 
 
 const lowerDZ = document.getElementById("lowerDZ");
@@ -982,21 +1029,144 @@ const setHighlight = (id) => {
   }
 };
 
-  const checkZones = () => {
-    const cx = gamepad.clientWidth / 2;
-    const cy = gamepad.clientHeight * (350/600);
-    const dx = squareX - cx;
-    const dy = squareY - cy;
-    const dist = Math.sqrt(dx*dx + dy*dy);
-    if (dist <= 30) zoneId = "middleDZ-inner";
-    else if (dist <= 60) zoneId = (dy < 0 ? "upperDZ" : "lowerDZ");
-    else if (dist <= 180) {
-      let angle = Math.atan2(dy, dx);
-      if (angle < 0) angle += 2*Math.PI;
-      angle -= Math.PI/8;
-      if (angle < 0) angle += 2*Math.PI;
-      zoneId = "outer" + Math.floor(angle / (Math.PI/4));
+const getZoneIdForPoint = (x, y) => {
+  const cx = gamepad.clientWidth / 2;
+  const cy = gamepad.clientHeight * (350/600);
+  const dx = x - cx;
+  const dy = y - cy;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+
+  if (dist <= 30) return "middleDZ-inner";
+  if (dist <= 60) return (dy < 0 ? "upperDZ" : "lowerDZ");
+  if (dist <= 180) {
+    let angle = Math.atan2(dy, dx);
+    if (angle < 0) angle += 2*Math.PI;
+    angle -= Math.PI/8;
+    if (angle < 0) angle += 2*Math.PI;
+    return "outer" + Math.floor(angle / (Math.PI/4));
+  }
+
+  return null;
+};
+
+const isZoneEnabled = (id) => {
+  if (!id) {
+    return false;
+  }
+
+  if (!id.startsWith("outer")) {
+    return true;
+  }
+
+  if (typeof window.isOverjoyedOuterQuadrantEnabled !== "function") {
+    return true;
+  }
+
+  return window.isOverjoyedOuterQuadrantEnabled(id);
+};
+
+const normalizeAngle = (angle) => {
+  if (angle < 0) {
+    return angle + 2 * Math.PI;
+  }
+
+  if (angle >= 2 * Math.PI) {
+    return angle - 2 * Math.PI;
+  }
+
+  return angle;
+};
+
+const getOuterZoneMidAngle = (zoneIndex) => normalizeAngle((zoneIndex + 1) * (Math.PI / 4));
+
+const getAngularDistance = (a, b) => {
+  const diff = Math.abs(a - b);
+  return Math.min(diff, (2 * Math.PI) - diff);
+};
+
+const moveToAllowedPoint = (startX, startY, targetX, targetY) => {
+  const dx = targetX - startX;
+  const dy = targetY - startY;
+  const distance = Math.hypot(dx, dy);
+
+  if (!distance) {
+    squareX = startX;
+    squareY = startY;
+    return;
+  }
+
+  const steps = Math.max(1, Math.ceil(distance / 4));
+  let lastValidX = startX;
+  let lastValidY = startY;
+
+  for (let step = 1; step <= steps; step++) {
+    const progress = step / steps;
+    const candidateX = startX + dx * progress;
+    const candidateY = startY + dy * progress;
+    const candidateZoneId = getZoneIdForPoint(candidateX, candidateY);
+
+    if (!candidateZoneId || isZoneEnabled(candidateZoneId)) {
+      lastValidX = candidateX;
+      lastValidY = candidateY;
+      continue;
     }
+
+    break;
+  }
+
+  squareX = lastValidX;
+  squareY = lastValidY;
+};
+
+const constrainToEnabledQuadrants = () => {
+  const candidateZoneId = getZoneIdForPoint(squareX, squareY);
+  if (isZoneEnabled(candidateZoneId)) {
+    return;
+  }
+
+  const activeOuterZones = typeof window.getOverjoyedActiveOuterQuadrants === "function"
+    ? window.getOverjoyedActiveOuterQuadrants()
+    : [];
+
+  const cx = gamepad.clientWidth / 2;
+  const cy = gamepad.clientHeight * (350/600);
+
+  if (!activeOuterZones.length) {
+    squareX = cx;
+    squareY = cy;
+    return;
+  }
+
+  const dx = squareX - cx;
+  const dy = squareY - cy;
+  const pointerAngle = normalizeAngle(Math.atan2(dy, dx));
+  const pointerRadius = Math.hypot(dx, dy);
+
+  let nearestZoneId = activeOuterZones[0];
+  let nearestDistance = Number.POSITIVE_INFINITY;
+
+  for (const activeZoneId of activeOuterZones) {
+    const zoneIndex = Number(activeZoneId.replace("outer", ""));
+    const zoneAngle = getOuterZoneMidAngle(zoneIndex);
+    const angleDistance = getAngularDistance(pointerAngle, zoneAngle);
+
+    if (angleDistance < nearestDistance) {
+      nearestDistance = angleDistance;
+      nearestZoneId = activeZoneId;
+    }
+  }
+
+  const nearestZoneIndex = Number(nearestZoneId.replace("outer", ""));
+  const snappedAngle = getOuterZoneMidAngle(nearestZoneIndex);
+  const snappedRadius = Math.min(Math.max(pointerRadius, 60), 180);
+
+  squareX = cx + Math.cos(snappedAngle) * snappedRadius;
+  squareY = cy + Math.sin(snappedAngle) * snappedRadius;
+};
+
+  const checkZones = () => {
+    const candidateZoneId = getZoneIdForPoint(squareX, squareY);
+    zoneId = isZoneEnabled(candidateZoneId) ? candidateZoneId : null;
     setHighlight(zoneId);
     updateExitLabelHighlight();
     syncHoldExitState();
@@ -1030,8 +1200,7 @@ let dy = e.movementY * scale.y;
             newY = cy + relY * scale;
         }
 
-        squareX = newX;
-        squareY = newY;
+        moveToAllowedPoint(squareX, squareY, newX, newY);
     } else {
         const rect = gamepad.getBoundingClientRect();
 
@@ -1047,6 +1216,8 @@ squareY = (e.clientY - rect.top)  * scale.y;
             squareX = cx + relX * scale;
             squareY = cy + relY * scale;
         }
+
+        constrainToEnabledQuadrants();
     }
 
     updateSquare();
@@ -1107,6 +1278,8 @@ if (dist > radius) {
     squareX = cx + dx * scale;
     squareY = cy + dy * scale;
 }
+
+  constrainToEnabledQuadrants();
 
     updateSquare();
     updateTitle();
