@@ -326,41 +326,9 @@ if (!myName.toLowerCase().includes("anthony at jett foundation")) {
 
 await sleep(500);
 
-  await sendViewportWhenReady();
-
 }
 
 }
-
-async function sendViewportWhenReady() {
-  const maxAttempts = 30;
-  const delayMs = 250;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (vdoTabId != null) {
-      try {
-        await browser.tabs.sendMessage(vdoTabId, {
-          action: "viewport"
-        });
-
-        console.log(`[viewport] sent (tabId=${vdoTabId})`);
-vdoTabId = null;
-        return;
-      } catch (err) {
-        console.warn(
-          `[viewport] tabId ${vdoTabId} exists but send failed, retrying`
-        );
-      }
-    } else {
-      console.log(`[viewport] waiting for vdoTabId (${attempt})`);
-    }
-
-    await sleep(delayMs);
-  }
-
-  console.error("[viewport] vdoTabId never became available");
-}
-
 
 async function revokePopupStatus() {
 console.log("revoke");

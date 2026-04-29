@@ -2,6 +2,15 @@
 <head>
 <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
+:root {
+  --viewport-pad: clamp(8px, 2vmin, 16px);
+  --gamepad-size: min(
+    calc(100dvw - (var(--viewport-pad) * 2)),
+    calc(100dvh - (var(--viewport-pad) * 2)),
+    600px
+  );
+}
+
 html {
 width:100%;
 height:100dvh;
@@ -17,27 +26,39 @@ html, body {
 -webkit-touch-callout: none; /* disables long press menu */
   -webkit-user-select: none;   /* disables text selection */
   user-select: none;
+  overscroll-behavior: none;
 }
 
 
 body {
+  width: 100%;
+  min-height: 100dvh;
   display: flex;
   align-items: center;      /* vertical centering */
   justify-content: center;  /* horizontal centering */
+  padding: var(--viewport-pad);
+  box-sizing: border-box;
 }
 
 #gamepad {
   position: relative;
+  container-type: inline-size;
   aspect-ratio: 1 / 1;
-  width: 600px;
-  height: 600px;
+  width: var(--gamepad-size);
+  height: var(--gamepad-size);
+  max-width: 100%;
+  max-height: calc(100dvh - (var(--viewport-pad) * 2));
   background-color: transparent;
   overflow: hidden;
   touch-action: none;
-  border-radius: 12px;
-opacity:0.5;
+  border-radius: clamp(12px, 2.5vmin, 18px);
   transform-origin: top left;
 
+}
+
+#zones,
+#title {
+  opacity: 0.5;
 }
 
 #startButton {
@@ -45,18 +66,19 @@ opacity:0.5;
   left: 50%;
   top: 58.5%;
   transform: translate(-50%, -50%);
-  padding: 16px 28px;
-  font-size: 20px;
+  padding: clamp(10px, 2.6cqi, 16px) clamp(14px, 4.5cqi, 28px);
+  font-size: clamp(12px, 3.2cqi, 20px);
   font-family: sans-serif;
   font-weight: bold;
   color: white;
   background: rgba(0, 167, 209,1);
-  border: 2px solid white;
-  border-radius: 12px;
+  border: clamp(1px, 0.35cqi, 2px) solid white;
+  border-radius: clamp(8px, 2.5cqi, 12px);
   cursor: pointer;
   z-index: 999;
   backdrop-filter: blur(4px);
   transition: 0.2s;
+  white-space: nowrap;
 }
 
 #startButton:hover {
@@ -67,8 +89,8 @@ opacity:0.5;
 
 #cursorSquare {
   position: absolute;
-  width: 40px;
-  height: 40px;
+  width: clamp(22px, 6.7cqi, 40px);
+  height: clamp(22px, 6.7cqi, 40px);
   pointer-events: none;
   z-index: 50;
 }
@@ -79,17 +101,17 @@ opacity:0.5;
   inset: 0;
   border-radius: 50%;
   background: white;
-  box-shadow: 0 0 6px rgba(0,0,0,0.6);
+  box-shadow: 0 0 clamp(3px, 1.2cqi, 6px) rgba(0,0,0,0.6);
   transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
 
 /* Inner dot */
 #cursorDot {
   position: absolute;
-  inset: 3px; /* centers smaller circle */
+  inset: clamp(1.5px, 0.5cqi, 3px); /* centers smaller circle */
   border-radius: 50%;
   background: rgb(0, 167, 209);
-  border: 2px solid black;
+  border: clamp(1px, 0.35cqi, 2px) solid black;
   transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
 
@@ -140,16 +162,16 @@ h3 {
 
 #closePopup {
   position: fixed;
-  right: 12px;
-  bottom: 12px;
-  padding: 10px 14px;
-  font-size: 14px;
+  right: clamp(8px, 2vmin, 12px);
+  bottom: clamp(8px, 2vmin, 12px);
+  padding: clamp(8px, 2vmin, 10px) clamp(12px, 3vmin, 14px);
+  font-size: clamp(12px, 2.8vmin, 14px);
   font-family: sans-serif;
   font-weight: bold;
   color: white;
   background: rgba(0,0,0,0.75);
-  border: 2px solid #00a7d1;
-  border-radius: 10px;
+  border: clamp(1px, 0.35vmin, 2px) solid #00a7d1;
+  border-radius: clamp(8px, 2vmin, 10px);
   cursor: pointer;
   z-index: 10000;
   backdrop-filter: blur(4px);
@@ -161,14 +183,14 @@ h3 {
 
 #quadrantTooltip {
   position: absolute;
-  padding: 6px 10px;
+  padding: clamp(5px, 1.5vmin, 6px) clamp(8px, 2.5vmin, 10px);
   font-family: sans-serif;
-  font-size: 14px;
+  font-size: clamp(12px, 2.5vmin, 14px);
   font-weight: bold;
   color: white;
   background: rgba(0, 0, 0, 0.9);
-  border: 1px solid #00a7d1;
-  border-radius: 6px;
+  border: clamp(1px, 0.25vmin, 1.5px) solid #00a7d1;
+  border-radius: clamp(5px, 1.5vmin, 6px);
   pointer-events: none;
   z-index: 1000;
   white-space: nowrap;
@@ -189,7 +211,7 @@ h3 {
 .svgLabelText {
   fill: white;
   font-family: sans-serif;
-  font-size: 18px;
+  font-size: clamp(12px, 3vmin, 18px);
   font-weight: bold;
   text-anchor: middle;
   dominant-baseline: middle;
@@ -227,16 +249,17 @@ h3 {
 
 #dragButton {
   position: absolute;
-  left: 12px;
-  top: 350px;
-  padding: 10px 14px;
-  font-size: 14px;
+  left: clamp(8px, 2vmin, 12px);
+  top: 58.333%;
+  transform: translateY(-50%);
+  padding: clamp(8px, 2vmin, 10px) clamp(12px, 3vmin, 14px);
+  font-size: clamp(12px, 2.8vmin, 14px);
   font-family: sans-serif;
   font-weight: bold;
   color: white;
   background: rgba(0,0,0,0.75);
-  border: 2px solid #00a7d1;
-  border-radius: 10px;
+  border: clamp(1px, 0.35vmin, 2px) solid #00a7d1;
+  border-radius: clamp(8px, 2vmin, 10px);
   cursor: grab;
   z-index: 10001;
 }
@@ -244,6 +267,26 @@ h3 {
 #dragButton.active {
   background: rgba(0,167,209,1);
   cursor: grabbing;
+}
+
+body.is-phone #startButton {
+  padding: 8px 12px;
+  font-size: 11px;
+  border-width: 1px;
+  border-radius: 8px;
+}
+
+body.is-phone #dragButton,
+body.is-phone #closePopup {
+  padding: 6px 10px;
+  font-size: 11px;
+  border-width: 1px;
+  border-radius: 8px;
+}
+
+body.is-phone #closePopup {
+  right: calc(500px + 8px);
+  bottom: 8px;
 }
 </style>
 </head>
@@ -305,11 +348,11 @@ h3 {
 
 <button id="dragButton">Drag</button>
 
-<button id="closePopup">Close</button>
-
 <div id="quadrantTooltip">Hold Click 2s to Exit</div>
 
 </div>
+
+<button id="closePopup">Close</button>
 
 <script>
 document.addEventListener("DOMContentLoaded", () => {
@@ -497,11 +540,9 @@ function addExitLabel(x, y, text) {
 
 
 <script>
-window.onload = () => {
+window.onload = async () => {
 
-browser.browserAction.resizePopup(600,600);
-browser.browserAction.setPopupStyles({backgroundColor: 'transparent', padding:'0px', margin:'0px' });
-browser.browserAction.setPopupPosition({ top: '0px', left: '0px' });
+const { width, height } = await browser.webfuseSession.getScreenSize();
 
 function getZoomScale(el) {
   const rect = el.getBoundingClientRect();
@@ -554,9 +595,67 @@ function getDeviceType() {
         isPhone = true;
     }
 
+browser.browserAction.resizePopup(isPhone ? width + 500 : width, height);
+browser.browserAction.setPopupStyles({backgroundColor: 'transparent', padding:'0px', margin:'0px' });
+browser.browserAction.setPopupPosition({ top: '0px', left: '0px' });
+
+document.body.classList.toggle("is-phone", isPhone);
+
+if (isPhone) {
+  document.body.style.width = `${width}px`;
+  document.body.style.maxWidth = `${width}px`;
+} else {
+  document.body.style.width = "100%";
+  document.body.style.maxWidth = "";
+}
+
 
 
   const gamepad = document.getElementById('gamepad');
+  const POINTER_LOCK_SENSITIVITY = 0.3;
+  const SVG_VIEWBOX_SIZE = 600;
+  const CENTER_Y_RATIO = 350 / SVG_VIEWBOX_SIZE;
+
+function scaleSvgUnits(value) {
+  return (Math.min(gamepad.clientWidth, gamepad.clientHeight) / SVG_VIEWBOX_SIZE) * value;
+}
+
+function getPadCenter() {
+  return {
+    x: gamepad.clientWidth / 2,
+    y: gamepad.clientHeight * CENTER_Y_RATIO
+  };
+}
+
+function blurActiveElement() {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+}
+
+function suppressTouchFocus(element) {
+  if (!element) {
+    return;
+  }
+
+  element.setAttribute("tabindex", "-1");
+
+  const preventFocus = (event) => {
+    event.preventDefault();
+    blurActiveElement();
+  };
+
+  element.addEventListener("pointerdown", preventFocus);
+  element.addEventListener("pointerup", preventFocus);
+  element.addEventListener("touchstart", preventFocus, { passive: false });
+  element.addEventListener("touchend", preventFocus, { passive: false });
+}
+
+function setOverlayButtonsVisible(isVisible) {
+  startButton.style.display = isVisible ? "block" : "none";
+  dragButton.style.display = isVisible ? "block" : "none";
+  closePopupButton.style.display = isVisible ? "block" : "none";
+}
 
 // ---------------- DRAG MODE ----------------
 const dragButton = document.getElementById("dragButton");
@@ -568,8 +667,9 @@ let dragStartY = 0;
 let padX = 0;
 let padY = 0;
 
-dragButton.addEventListener("click", () => {
+dragButton.addEventListener("pointerdown", () => {
   dragEnabled = !dragEnabled;
+
   dragButton.classList.toggle("active", dragEnabled);
   dragButton.textContent = dragEnabled ? "Done" : "Drag";
 });
@@ -584,9 +684,7 @@ function doDrag(x, y) {
   if (!draggingPad) return;
   padX = x - dragStartX;
   padY = y - dragStartY;
-if(isPhone){
-  gamepad.style.transform = `translate(${padX}px, ${padY}px) scale(0.6)`;}
-else { gamepad.style.transform = `translate(${padX}px, ${padY}px)`;}
+  gamepad.style.transform = `translate(${padX}px, ${padY}px)`;
 }
 
 function endDrag() {
@@ -630,8 +728,6 @@ document.addEventListener("touchend", endDrag);
   const exitLabelOverlay = document.getElementById('exitLabelOverlay');
     let zoneId = null;
 
-if(isPhone){gamepad.style.transform='scale(0.6)'; }
-
 const tooltip = document.getElementById("quadrantTooltip");
 
 function showTooltip(x, y) {
@@ -645,10 +741,12 @@ function hideTooltip() {
 }
 
   let squareX = gamepad.clientWidth / 2;
-  let squareY = gamepad.clientHeight * (350/600);
+  let squareY = gamepad.clientHeight * CENTER_Y_RATIO;
   let lastHighlight = null;
   let tracking = false;
   let isDragging = false;
+  let lastTouchClientX = null;
+  let lastTouchClientY = null;
   let holdTimer = null;
   let exitLabelHoverActive = false;
   let exitLabelHoldActive = false;
@@ -661,8 +759,52 @@ let playerName = '';
 
 const startButton = document.getElementById("startButton");
 const exitHoldTarget = document.querySelector("#exitLabelGroup .exitHoldTarget");
+const closePopupButton = document.getElementById("closePopup");
 
 let myName = '';
+
+suppressTouchFocus(startButton);
+suppressTouchFocus(dragButton);
+suppressTouchFocus(closePopupButton);
+
+if (isPhone) {
+  document.addEventListener("touchstart", blurActiveElement, { passive: true });
+  document.documentElement.style.touchAction = "none";
+  document.body.style.touchAction = "none";
+
+  closePopupButton.addEventListener("touchend", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    blurActiveElement();
+    browser.browserAction.closePopup();
+  }, { passive: false });
+
+  const suppressPhoneGesture = (event) => {
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+    blurActiveElement();
+  };
+
+  const suppressPhoneFocus = (event) => {
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+
+    if (event.target instanceof HTMLElement) {
+      event.target.blur();
+    }
+
+    blurActiveElement();
+    event.stopPropagation();
+  };
+
+  document.addEventListener("touchmove", suppressPhoneGesture, { passive: false, capture: true });
+  document.addEventListener("touchend", suppressPhoneGesture, { passive: false, capture: true });
+  document.addEventListener("touchcancel", suppressPhoneGesture, { passive: false, capture: true });
+  document.addEventListener("click", suppressPhoneFocus, { passive: false, capture: true });
+  document.addEventListener("focusin", suppressPhoneFocus, { passive: false, capture: true });
+}
 
     lowerDZ.classList.add("permaHighlight");
 
@@ -694,36 +836,22 @@ if (typeof message === "string" && message.startsWith("set_player_number|")) {
 console.log(playerNum);
     }
 
-if (typeof message === "string" && message.startsWith("width")) {
-    const parts = message.split("|");
-let overlayWidth = null;
-let overlayHeight = null;
-
-    for (const part of parts) {
-        if (part.startsWith("width")) {
-            overlayWidth = part.slice("width".length).trim();
-        }
-
-        if (part.startsWith("height")) {
-            overlayHeight = part.slice("height".length).trim();
-        }
-    }
-
-browser.browserAction.resizePopup(overlayWidth,overlayHeight);
-
-
-}
-
-
-
 });
 
 function actionText() {
   return `seq:${seq} left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
 }
 
+function getNormalizedCoords() {
+  return {
+    x: Math.round((squareX / gamepad.clientWidth) * SVG_VIEWBOX_SIZE),
+    y: Math.round((squareY / gamepad.clientHeight) * SVG_VIEWBOX_SIZE)
+  };
+}
+
 function buildPayload() {
-  return `${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: ${actionText()}`;
+  const { x, y } = getNormalizedCoords();
+  return `${playerNum}|Overjoyed - X: ${x.toString().padStart(3,'0')}, Y: ${y.toString().padStart(3,'0')}, Action: ${actionText()}`;
 }
 
 function resetHoldProgress() {
@@ -795,11 +923,10 @@ function exitOverjoyed() {
     document.exitPointerLock();
   }
 
-  startButton.style.display = "block";
+  setOverlayButtonsVisible(true);
   tracking = false;
 
-  const cx = gamepad.clientWidth / 2;
-  const cy = gamepad.clientHeight * (350/600);
+  const { x: cx, y: cy } = getPadCenter();
   squareX = cx;
   squareY = cy;
   updateSquare();
@@ -808,6 +935,11 @@ function exitOverjoyed() {
 }
 
 function syncHoldExitState() {
+  if (isPhone) {
+    clearHoldTimer();
+    return;
+  }
+
   if ((zoneId === "lowerDZ" && (leftDown || rightDown)) || exitLabelHoldActive) {
     if (holdTimer) {
       return;
@@ -871,7 +1003,8 @@ function sendState(force = false) {
     return;
   }
 
-  const nextPayloadBase = `${playerNum}|Overjoyed - X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, Action: left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
+  const { x, y } = getNormalizedCoords();
+  const nextPayloadBase = `${playerNum}|Overjoyed - X: ${x.toString().padStart(3,'0')}, Y: ${y.toString().padStart(3,'0')}, Action: left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
   if (!force && nextPayloadBase === lastSentPayload) {
     return;
   }
@@ -905,7 +1038,11 @@ function setButtonState(button, isDown) {
 }
 
 const start = () => {
- startButton.style.display = "none";
+ if (!isPhone) {
+   setOverlayButtonsVisible(false);
+ } else {
+   startButton.style.display = "none";
+ }
 tracking = true;
 
 labelGroup.style.visibility = "visible";
@@ -959,13 +1096,14 @@ document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement === gamepad) {
     // Pointer lock just entered
     squareX = gamepad.clientWidth / 2;
-    squareY = gamepad.clientHeight * (350/600); // match your safe zone
+    squareY = gamepad.clientHeight * CENTER_Y_RATIO; // match your safe zone
     updateSquare();
     checkZones();
     sendState(true);
 
   }
-else {  startButton.style.display = "block";
+else {
+  setOverlayButtonsVisible(true);
 }
 });
 
@@ -977,13 +1115,147 @@ function glowOff() {
   square.classList.remove("glow");
 }
 
+  const clampToRadius = (x, y) => {
+    const { x: cx, y: cy } = getPadCenter();
+    const radius = scaleSvgUnits(180);
+    const relX = x - cx;
+    const relY = y - cy;
+    const dist = Math.hypot(relX, relY);
+
+    if (dist <= radius) {
+      return { x, y };
+    }
+
+    const radiusScale = radius / dist;
+    return {
+      x: cx + relX * radiusScale,
+      y: cy + relY * radiusScale
+    };
+  };
+
+  const maybeSnapNorthBridge = (deltaX) => {
+    const currentZoneId = getZoneIdForPoint(squareX, squareY);
+    const shouldSnapNorthFromNorthwest = currentZoneId === "outer4"
+      && browser.webfuseSession.env.NW === "LEFT"
+      && deltaX > 0
+      && isZoneEnabled("outer5");
+    const shouldSnapNorthFromNortheast = currentZoneId === "outer6"
+      && browser.webfuseSession.env.NE === "RIGHT"
+      && deltaX < 0
+      && isZoneEnabled("outer5");
+
+    if (!shouldSnapNorthFromNorthwest && !shouldSnapNorthFromNortheast) {
+      return false;
+    }
+
+    const previousX = squareX;
+    const previousY = squareY;
+    const northCenter = getOuterZoneCenterPoint(5);
+    squareX = northCenter.x;
+    squareY = northCenter.y;
+    finalizeCursorPosition(previousX, previousY);
+    return true;
+  };
+
+  const maybeSnapNorthOnTouchRelease = () => {
+    if (!isPhone) {
+      return false;
+    }
+
+    const currentZoneId = getZoneIdForPoint(squareX, squareY);
+    const shouldSnapNorthFromNorthwest = currentZoneId === "outer4"
+      && browser.webfuseSession.env.NW === "LEFT"
+      && isZoneEnabled("outer5");
+    const shouldSnapNorthFromNortheast = currentZoneId === "outer6"
+      && browser.webfuseSession.env.NE === "RIGHT"
+      && isZoneEnabled("outer5");
+
+    if (!shouldSnapNorthFromNorthwest && !shouldSnapNorthFromNortheast) {
+      return false;
+    }
+
+    const previousX = squareX;
+    const previousY = squareY;
+    const northCenter = getOuterZoneCenterPoint(5);
+    squareX = northCenter.x;
+    squareY = northCenter.y;
+    finalizeCursorPosition(previousX, previousY);
+    return true;
+  };
+
+  const moveCursorByDelta = (deltaX, deltaY) => {
+    const previousX = squareX;
+    const previousY = squareY;
+
+    if (!isPhone && maybeSnapNorthBridge(deltaX)) {
+      return;
+    }
+
+    const clampedPoint = clampToRadius(squareX + deltaX, squareY + deltaY);
+    moveToAllowedPoint(squareX, squareY, clampedPoint.x, clampedPoint.y);
+    finalizeCursorPosition(previousX, previousY);
+  };
+
+  const moveCursorToPoint = (targetX, targetY) => {
+    const previousX = squareX;
+    const previousY = squareY;
+    const clampedPoint = clampToRadius(targetX, targetY);
+    squareX = clampedPoint.x;
+    squareY = clampedPoint.y;
+    finalizeCursorPosition(previousX, previousY);
+  };
+
+  const finalizeCursorPosition = (previousX = squareX, previousY = squareY) => {
+    constrainToEnabledQuadrants(previousX, previousY);
+    updateSquare();
+    updateTitle();
+    checkZones();
+
+    if (zoneId === "lowerDZ" && tracking) {
+      showTooltip(squareX, squareY);
+    } else {
+      hideTooltip();
+    }
+  };
+
+  const beginTouchCursor = (clientX, clientY) => {
+    lastTouchClientX = clientX;
+    lastTouchClientY = clientY;
+    moveCursorToPoint(squareX, squareY);
+  };
+
+  const updateTouchCursor = (clientX, clientY) => {
+    if (lastTouchClientX == null || lastTouchClientY == null) {
+      beginTouchCursor(clientX, clientY);
+      return;
+    }
+
+    const previousX = squareX;
+    const previousY = squareY;
+    const rect = gamepad.getBoundingClientRect();
+    const scale = getZoomScale(gamepad);
+    const deltaX = (clientX - lastTouchClientX) * scale.x;
+    const deltaY = (clientY - lastTouchClientY) * scale.y;
+
+    lastTouchClientX = clientX;
+    lastTouchClientY = clientY;
+
+    moveCursorByDelta(deltaX, deltaY);
+  };
+
+  const endTouchCursor = () => {
+    lastTouchClientX = null;
+    lastTouchClientY = null;
+  };
+
   const updateSquare = () => {
     square.style.left = `${squareX - square.offsetWidth/2}px`;
     square.style.top  = `${squareY - square.offsetHeight/2}px`;
   }
 
   const updateTitle = () => {
-    title.textContent = `X: ${Math.round(squareX).toString().padStart(3,'0')}, Y: ${Math.round(squareY).toString().padStart(3,'0')}, ${actionText()}`;
+    const { x, y } = getNormalizedCoords();
+    title.textContent = `X: ${x.toString().padStart(3,'0')}, Y: ${y.toString().padStart(3,'0')}, ${actionText()}`;
     sendState();
   }
 
@@ -1030,15 +1302,17 @@ const setHighlight = (id) => {
 };
 
 const getZoneIdForPoint = (x, y) => {
-  const cx = gamepad.clientWidth / 2;
-  const cy = gamepad.clientHeight * (350/600);
+  const { x: cx, y: cy } = getPadCenter();
+  const innerRadius = scaleSvgUnits(30);
+  const midRadius = scaleSvgUnits(60);
+  const outerRadius = scaleSvgUnits(180);
   const dx = x - cx;
   const dy = y - cy;
   const dist = Math.sqrt(dx*dx + dy*dy);
 
-  if (dist <= 30) return "middleDZ-inner";
-  if (dist <= 60) return (dy < 0 ? "upperDZ" : "lowerDZ");
-  if (dist <= 180) {
+  if (dist <= innerRadius) return "middleDZ-inner";
+  if (dist <= midRadius) return (dy < 0 ? "upperDZ" : "lowerDZ");
+  if (dist <= outerRadius) {
     let angle = Math.atan2(dy, dx);
     if (angle < 0) angle += 2*Math.PI;
     angle -= Math.PI/8;
@@ -1079,9 +1353,29 @@ const normalizeAngle = (angle) => {
 
 const getOuterZoneMidAngle = (zoneIndex) => normalizeAngle((zoneIndex + 1) * (Math.PI / 4));
 
+const getOuterZoneCenterPoint = (zoneIndex) => {
+  const { x: cx, y: cy } = getPadCenter();
+  const centerRadius = scaleSvgUnits((60 + 180) / 2);
+  const angle = getOuterZoneMidAngle(zoneIndex);
+
+  return {
+    x: cx + Math.cos(angle) * centerRadius,
+    y: cy + Math.sin(angle) * centerRadius
+  };
+};
+
 const getAngularDistance = (a, b) => {
   const diff = Math.abs(a - b);
   return Math.min(diff, (2 * Math.PI) - diff);
+};
+
+const isPointInAllowedShape = (x, y) => {
+  const zoneIdAtPoint = getZoneIdForPoint(x, y);
+  if (!zoneIdAtPoint) {
+    return false;
+  }
+
+  return isZoneEnabled(zoneIdAtPoint);
 };
 
 const moveToAllowedPoint = (startX, startY, targetX, targetY) => {
@@ -1090,6 +1384,12 @@ const moveToAllowedPoint = (startX, startY, targetX, targetY) => {
   const distance = Math.hypot(dx, dy);
 
   if (!distance) {
+    if (isPointInAllowedShape(targetX, targetY)) {
+      squareX = targetX;
+      squareY = targetY;
+      return;
+    }
+
     squareX = startX;
     squareY = startY;
     return;
@@ -1103,9 +1403,8 @@ const moveToAllowedPoint = (startX, startY, targetX, targetY) => {
     const progress = step / steps;
     const candidateX = startX + dx * progress;
     const candidateY = startY + dy * progress;
-    const candidateZoneId = getZoneIdForPoint(candidateX, candidateY);
 
-    if (!candidateZoneId || isZoneEnabled(candidateZoneId)) {
+    if (isPointInAllowedShape(candidateX, candidateY)) {
       lastValidX = candidateX;
       lastValidY = candidateY;
       continue;
@@ -1118,50 +1417,28 @@ const moveToAllowedPoint = (startX, startY, targetX, targetY) => {
   squareY = lastValidY;
 };
 
-const constrainToEnabledQuadrants = () => {
-  const candidateZoneId = getZoneIdForPoint(squareX, squareY);
-  if (isZoneEnabled(candidateZoneId)) {
+const constrainToEnabledQuadrants = (previousX = squareX, previousY = squareY) => {
+  if (isPointInAllowedShape(squareX, squareY)) {
     return;
   }
 
-  const activeOuterZones = typeof window.getOverjoyedActiveOuterQuadrants === "function"
-    ? window.getOverjoyedActiveOuterQuadrants()
-    : [];
+  const { x: cx, y: cy } = getPadCenter();
 
-  const cx = gamepad.clientWidth / 2;
-  const cy = gamepad.clientHeight * (350/600);
+  moveToAllowedPoint(previousX, previousY, squareX, squareY);
 
-  if (!activeOuterZones.length) {
-    squareX = cx;
-    squareY = cy;
+  if (isPointInAllowedShape(squareX, squareY)) {
     return;
   }
 
-  const dx = squareX - cx;
-  const dy = squareY - cy;
-  const pointerAngle = normalizeAngle(Math.atan2(dy, dx));
-  const pointerRadius = Math.hypot(dx, dy);
+  squareX = previousX;
+  squareY = previousY;
 
-  let nearestZoneId = activeOuterZones[0];
-  let nearestDistance = Number.POSITIVE_INFINITY;
-
-  for (const activeZoneId of activeOuterZones) {
-    const zoneIndex = Number(activeZoneId.replace("outer", ""));
-    const zoneAngle = getOuterZoneMidAngle(zoneIndex);
-    const angleDistance = getAngularDistance(pointerAngle, zoneAngle);
-
-    if (angleDistance < nearestDistance) {
-      nearestDistance = angleDistance;
-      nearestZoneId = activeZoneId;
-    }
+  if (isPointInAllowedShape(squareX, squareY)) {
+    return;
   }
 
-  const nearestZoneIndex = Number(nearestZoneId.replace("outer", ""));
-  const snappedAngle = getOuterZoneMidAngle(nearestZoneIndex);
-  const snappedRadius = Math.min(Math.max(pointerRadius, 60), 180);
-
-  squareX = cx + Math.cos(snappedAngle) * snappedRadius;
-  squareY = cy + Math.sin(snappedAngle) * snappedRadius;
+  squareX = cx;
+  squareY = cy;
 };
 
   const checkZones = () => {
@@ -1176,58 +1453,22 @@ const constrainToEnabledQuadrants = () => {
     if (!isPhone) {
 
 document.addEventListener("mousemove", (e) => {
-
-    const cx = gamepad.clientWidth / 2;
-    const cy = gamepad.clientHeight * (350 / 600);
-    const radius = gamepad.clientHeight * 0.3;
-
     if (document.pointerLockElement === gamepad) {
 
         const scale = getZoomScale(gamepad);
-let dx = e.movementX * scale.x;
-let dy = e.movementY * scale.y;
+  let dx = e.movementX * scale.x * POINTER_LOCK_SENSITIVITY;
+  let dy = e.movementY * scale.y * POINTER_LOCK_SENSITIVITY;
 
-        let newX = squareX + dx;
-        let newY = squareY + dy;
-
-        // Clamp to radius
-        const relX = newX - cx;
-        const relY = newY - cy;
-        const dist = Math.hypot(relX, relY);
-        if (dist > radius) {
-            const scale = radius / dist;
-            newX = cx + relX * scale;
-            newY = cy + relY * scale;
-        }
-
-        moveToAllowedPoint(squareX, squareY, newX, newY);
+    moveCursorByDelta(dx, dy);
     } else {
         const rect = gamepad.getBoundingClientRect();
 
         const scale = getZoomScale(gamepad);
-squareX = (e.clientX - rect.left) * scale.x;
-squareY = (e.clientY - rect.top)  * scale.y;
+const nextX = (e.clientX - rect.left) * scale.x;
+const nextY = (e.clientY - rect.top)  * scale.y;
 
-        const relX = squareX - cx;
-        const relY = squareY - cy;
-        const dist = Math.hypot(relX, relY);
-        if (dist > radius) {
-            const scale = radius / dist;
-            squareX = cx + relX * scale;
-            squareY = cy + relY * scale;
-        }
-
-        constrainToEnabledQuadrants();
-    }
-
-    updateSquare();
-    updateTitle();
-    checkZones();
-
-    if (zoneId === "lowerDZ" && tracking) {
-        showTooltip(squareX, squareY);
-    } else {
-        hideTooltip();
+      moveCursorToPoint(nextX, nextY);
+      return;
     }
 
 });
@@ -1235,55 +1476,47 @@ squareY = (e.clientY - rect.top)  * scale.y;
 
   // ---------------- Touch support ----------------
 if (isPhone) {
-  gamepad.addEventListener('touchstart', (e) => {
+  document.addEventListener('touchstart', (e) => {
+    if (dragEnabled) return;
     glowOn();
     if (!tracking) return;
     isDragging = true;
     rightDown = false;
+    const touch = e.touches[0];
+    if (touch) {
+      beginTouchCursor(touch.clientX, touch.clientY);
+    }
     checkZones();
     setButtonState(0, true);
     e.preventDefault();
   }, {passive:false});
-  gamepad.addEventListener('touchend', (e) => {
+  document.addEventListener('touchend', (e) => {
+    if (dragEnabled) return;
     glowOff();
     isDragging = false;
     rightDown = false;
+    maybeSnapNorthOnTouchRelease();
+    endTouchCursor();
     setButtonState(0, false);
     e.preventDefault();
   }, {passive:false});
-  gamepad.addEventListener('touchmove', (e) => {
-    if (!isDragging) return;
+  document.addEventListener('touchcancel', (e) => {
+    if (dragEnabled) return;
+    glowOff();
+    isDragging = false;
+    rightDown = false;
+    maybeSnapNorthOnTouchRelease();
+    endTouchCursor();
+    setButtonState(0, false);
+    e.preventDefault();
+  }, {passive:false});
+  document.addEventListener('touchmove', (e) => {
+    if (dragEnabled || !isDragging || !tracking) return;
     const touch = e.touches[0];
-    const rect = gamepad.getBoundingClientRect();
+    if (!touch) return;
 
-    const scale = getZoomScale(gamepad);
-squareX = (touch.clientX - rect.left) * scale.x;
-squareY = (touch.clientY - rect.top)  * scale.y;
-
-
-const cx = gamepad.clientWidth  / 2;
-const cy = gamepad.clientHeight * (350 / 600);
-
-// YOUR desired radius:
-const radius = gamepad.clientHeight * 0.3;   // example — set whatever you want
-
-// Vector from center
-let dx = squareX - cx;
-let dy = squareY - cy;
-
-const dist = Math.hypot(dx, dy);
-
-if (dist > radius) {
-    const scale = radius / dist;
-    squareX = cx + dx * scale;
-    squareY = cy + dy * scale;
-}
-
-  constrainToEnabledQuadrants();
-
-    updateSquare();
-    updateTitle();
-    checkZones();
+    setOverlayButtonsVisible(false);
+    updateTouchCursor(touch.clientX, touch.clientY);
     e.preventDefault();
   }, {passive:false});
 }
@@ -1301,7 +1534,7 @@ if (dist > radius) {
 
   window.addEventListener('resize', () => {
     squareX = gamepad.clientWidth / 2;
-    squareY = gamepad.clientHeight * (350/600);
+    squareY = gamepad.clientHeight * CENTER_Y_RATIO;
     updateSquare();
     checkZones();
     updateExitLabelHighlight();

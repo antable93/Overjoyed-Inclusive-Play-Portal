@@ -16,7 +16,10 @@ body {
   align-items: center;
   height: 100vh;
   margin: 0;
+  overflow: hidden;
 }
+
+html{overflow:hidden;}
 
 #videoContainer {
   width: 100vw;
@@ -174,6 +177,8 @@ button:hover { background: #444; }
 <script>
 document.addEventListener("DOMContentLoaded", () => {
 
+
+
   const HOST_NAME = "Anthony at Jett Foundation";
   const widget = document.getElementById("participantWidget");
   const openBtn = document.getElementById("openParticipantWidget");
@@ -268,7 +273,9 @@ else {return "HOST - Anthony";}
     }
 
   document.getElementById("passPopupButton").onclick = () => {
-    browser.runtime.sendMessage('width'+(window.innerWidth)+'|height'+(window.innerHeight));
+    const viewportWidth = Math.round(window.visualViewport?.width ?? document.documentElement.clientWidth ?? window.innerWidth);
+    const viewportHeight = Math.round(window.visualViewport?.height ?? document.documentElement.clientHeight ?? window.innerHeight);
+    browser.runtime.sendMessage('width'+viewportWidth+'|height'+viewportHeight);
 
     let finalOrder = [];
     if (forceHost.checked) finalOrder.push(HOST_NAME);

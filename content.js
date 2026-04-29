@@ -28,14 +28,4 @@ if (message.action === "unmute") {
 }
 
 
-  // ---- VIEWPORT REQUEST ----
-  if (message.action === "viewport") {
-console.log("viewport received");
-
-browser.runtime.sendMessage('width'+(window.innerWidth)+'|height'+(window.innerHeight));
-
-}
-
-
-
 });
