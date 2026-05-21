@@ -18,7 +18,7 @@
     "default_popup": "popup.html"
 },
    "env": [
-  { "key": "N",  "value": "ITEM" },
+  { "key": "N",  "value": "ITEM<br>(TAP)" },
   { "key": "NE", "value": "RIGHT" },
   { "key": "E",  "value": "inactive" },
   { "key": "SE", "value": "inactive" },
@@ -26,11 +26,11 @@
   { "key": "SW", "value": "inactive" },
   { "key": "W",  "value": "inactive" },
   { "key": "NW", "value": "LEFT" },
-{ "key": "UPPER", "value": "B" },
-{ "key": "MIDDLE", "value": "A" },
+{ "key": "UPPER", "value": "inactive" },
+{ "key": "MIDDLE", "value": "inactive" },
     {
       "key": "LOWER",
-      "value": "OFF"
+      "value": "inactive"
     },
     {
       "key": "safeZone",

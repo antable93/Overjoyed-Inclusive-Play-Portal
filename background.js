@@ -12,6 +12,20 @@ const RECONNECT_DELAY = 2000;
 const sockets = {};
 const connected = {};
 const reconnectTimers = {};
+const pendingMessages = {};
+
+function flushPendingMessages(name) {
+    const socket = sockets[name];
+    const queue = pendingMessages[name];
+
+    if (!socket || socket.readyState !== WebSocket.OPEN || !queue || !queue.length) {
+        return;
+    }
+
+    while (queue.length) {
+        socket.send(queue.shift());
+    }
+}
 
 function connectWebSocket(name, url) {
     // Prevent duplicate connections
@@ -32,6 +46,7 @@ function connectWebSocket(name, url) {
     socket.addEventListener("open", () => {
         console.log(`[${name}] Connected`);
         connected[name] = true;
+        flushPendingMessages(name);
 
         // Clear pending reconnect timer
         if (reconnectTimers[name]) {
@@ -69,18 +84,48 @@ function connectWebSocket(name, url) {
 
 SOCKET_CONFIGS.forEach(cfg => {
     connected[cfg.name] = false;
-    connectWebSocket(cfg.name, cfg.url);
+    pendingMessages[cfg.name] = [];
 });
+
+async function toggleHuddleModeSafely(times = 1, delayMs = 0) {
+    for (let attempt = 0; attempt < times; attempt += 1) {
+        try {
+            await browser.webfuseSession.toggleHuddleMode();
+            console.log("toggleHuddleMode() call completed");
+        } catch (err) {
+            console.error("toggleHuddleMode failed:", err);
+            return false;
+        }
+
+        if (delayMs > 0 && attempt < times - 1) {
+            await sleep(delayMs);
+        }
+    }
+
+    return true;
+}
 
 
   // wait 30 seconds
-    setTimeout(() => { logParticipants(); browser.webfuseSession.toggleHuddleMode(); }, 15000);        
+setTimeout(async () => {
+    logParticipants();
+    await toggleHuddleModeSafely();
+}, 15000);
 
     function sendSafe(name, message) {
+    const config = SOCKET_CONFIGS.find(socketConfig => socketConfig.name === name);
+    if (!config) {
+        return;
+    }
+
     const socket = sockets[name];
     if (socket && socket.readyState === WebSocket.OPEN) {
         socket.send(message);
+        return;
     }
+
+    pendingMessages[name].push(message);
+    connectWebSocket(name, config.url);
 }
 
 
@@ -118,11 +163,8 @@ broadcastPlayerNumbers();
     // OVERJOYED FORWARD
         if (typeof message === "string" && message.includes("Overjoyed")) {
 
-  
-if (connected.socket1) {
-                   console.log("Sent to Wisej Player 1:", message);
-                   sendSafe('socket1', message);
-}
+               console.log("Sent to Wisej Player 1:", message);
+               sendSafe('socket1', message);
           
         }
 
@@ -190,35 +232,6 @@ browser.runtime.onMessage.addListener(async (message) => {
     console.log("VDO tab registered:", vdoTabId);
   }
 
-if (message.action === "unmute") {
-
-  console.log("unmute");
-
-  const tabs = await browser.webfuseSession.getTabs();
-
-const vdoTab = tabs.find(t =>
-  t.url &&
-  t.url.startsWith("https://vdo.ninja/")
-);
-
-if (!vdoTab) {
-  console.log("VDO.Ninja tab not found");
-  return;
-}
-
-console.log("Found VDO.Ninja tab");
-console.log("tabId:", vdoTab.id);
-console.log("ssid:", vdoTab.ssid);
-
-try {
-  await browser.tabs.sendMessage(vdoTab.id, { action: "unmute" });
-  console.log("unmute-vdo message sent");
-} catch (err) {
-  console.error("Failed to send message:", err);
-}
-
-
-}
 
  // OVERJOYED FORWARD
         if (typeof message === "string" && message.includes("Overjoyed")) {
@@ -295,12 +308,7 @@ await closeGoogleTab();
 await sleep(200); // 100ms delay
 
 try {
-        await browser.webfuseSession.toggleHuddleMode();
-        console.log("toggleHuddleMode() call completed");     
-await sleep(100); // 100ms delay  
- await browser.webfuseSession.toggleHuddleMode();
-        console.log("toggleHuddleMode() call completed");
-
+        await toggleHuddleModeSafely(2, 100);
     } catch (err) {
         console.error("toggleHuddleMode failed:", err);
     }
@@ -311,12 +319,12 @@ await sleep(500); // 100ms delay
 
 if (!myName.toLowerCase().includes("anthony at jett foundation")) {
         try {
-await browser.webfuseSession.openTab("https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&proaudio");
+await browser.webfuseSession.openTab("https://vdo.ninja/?view=MMmDSRAo&videobitrate=4000&quality=0&noaudio");
             console.log("Tab opened successfully");
         } catch (err) {
             console.error("Failed to open tab:", err);
         }     
-  await browser.browserAction.openPopup();
+  await browser.browserAction.openPopup(true);
 
 }
 
@@ -337,12 +345,7 @@ await closeGoogleTab();
 await sleep(200); // 100ms delay
 
 try {
-        await browser.webfuseSession.toggleHuddleMode();
-        console.log("toggleHuddleMode() call completed");     
-await sleep(100); // 100ms delay  
- await browser.webfuseSession.toggleHuddleMode();
-        console.log("toggleHuddleMode() call completed");
-
+        await toggleHuddleModeSafely(2, 100);
     } catch (err) {
         console.error("toggleHuddleMode failed:", err);
     }
@@ -352,7 +355,7 @@ await sleep(100); // 100ms delay
 async function closeGoogleTab() {
     const tabs = await browser.webfuseSession.getTabs();
 
-    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?scene&room=overjoyed&password=overjoyed4inclusion&videobitrate=3000&scale=100&speakermute&proaudio");
+    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?view=MMmDSRAo&videobitrate=4000&quality=0&noaudio");
 
     if (!googleTab) {
         console.log("Google tab not found");
