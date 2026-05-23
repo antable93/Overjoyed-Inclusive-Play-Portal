@@ -33,6 +33,7 @@ html, body {
 
 
 body {
+  position: relative;
   width: 100%;
   min-height: 100dvh;
   display: flex;
@@ -42,10 +43,29 @@ body {
   box-sizing: border-box;
 }
 
-body.is-phone {
+body.awaiting-turn #vdoBackdrop,
+body.awaiting-turn #gamepad {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+
+#vdoBackdrop {
+  position: fixed;
+  inset: 0;
   width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+  pointer-events: none;
+  z-index: 0;
+}
+
+body.is-phone,
+body.is-narrow, body.is-phone #vdoBackdrop,
+body.is-narrow #vdoBackdrop {
+  width: calc(100% - 500px)!important;
   max-width: none;
-  padding-right: calc(var(--viewport-pad) + var(--phone-side-gutter));
 }
 
 body.is-phone #gamepad {
@@ -54,6 +74,7 @@ body.is-phone #gamepad {
 
 #gamepad {
   position: relative;
+  z-index: 1;
   container-type: inline-size;
   aspect-ratio: 1 / 1;
   width: var(--gamepad-size);
@@ -173,6 +194,7 @@ h3 {
 
 #closePopup {
   position: fixed;
+  z-index: 2;
   right: clamp(8px, 2vmin, 12px);
   bottom: clamp(8px, 2vmin, 12px);
   padding: clamp(8px, 2vmin, 10px) clamp(12px, 3vmin, 14px);
@@ -304,13 +326,23 @@ body.is-phone #closePopup {
   border-radius: 8px;
 }
 
-body.is-phone #closePopup {
+body.is-narrow #closePopup, body.is-phone #closePopup {
   right: calc(var(--phone-side-gutter) + 8px);
+}
+
+body.is-phone #closePopup {
   bottom: 8px;
 }
 </style>
 </head>
 <body>
+
+<iframe
+  id="vdoBackdrop"
+  src="https://vdo.ninja/?view=MMmDSRAo&videobitrate=4000&quality=0&noaudio"
+  allow="autoplay; fullscreen; camera; microphone; display-capture"
+  referrerpolicy="no-referrer"
+></iframe>
 
 <div id="gamepad">
 
@@ -634,7 +666,46 @@ function addExitLabel(x, y, text, compact = false) {
 <script>
 window.onload = async () => {
 
-const { width, height } = await browser.webfuseSession.getScreenSize();
+const POPUP_GUTTER_WIDTH = 500;
+let lastLogicalViewport = null;
+
+function shouldAddPopupGutter(width, isPhoneLayout) {
+  return isPhoneLayout || width < 900;
+}
+
+function resizePopupViewport(width, height, isPhoneLayout) {
+  const shouldAddPhoneGutter = shouldAddPopupGutter(width, isPhoneLayout);
+  browser.browserAction.resizePopup(shouldAddPhoneGutter ? width + POPUP_GUTTER_WIDTH : width, height);
+}
+
+function getFallbackPopupScreenSize() {
+  const logicalWidth = document.body.classList.contains("is-narrow")
+    ? window.innerWidth - POPUP_GUTTER_WIDTH
+    : window.innerWidth;
+
+  return {
+    width: Math.max(logicalWidth, 320),
+    height: Math.max(window.innerHeight, 240)
+  };
+}
+
+async function requestSessionScreenSize() {
+  try {
+    if (browser.webfuseSession && typeof browser.webfuseSession.getScreenSize === "function") {
+      const screenSize = await browser.webfuseSession.getScreenSize();
+      if (screenSize && Number.isFinite(Number(screenSize.width)) && Number.isFinite(Number(screenSize.height))) {
+        return {
+          width: Math.max(Math.round(Number(screenSize.width)), 320),
+          height: Math.max(Math.round(Number(screenSize.height)), 240)
+        };
+      }
+    }
+  } catch (err) {
+    console.error("Failed to fetch session screen size:", err);
+  }
+
+  return getFallbackPopupScreenSize();
+}
 
 function getZoomScale(el) {
   const rect = el.getBoundingClientRect();
@@ -649,9 +720,13 @@ document.getElementById("closePopup").addEventListener("click", () => {
     document.exitPointerLock();
   }
 
+  teardownVideoBackdrop();
+
   // Webfuse-safe popup close
   browser.browserAction.closePopup();
 });
+
+window.addEventListener("beforeunload", teardownVideoBackdrop);
 
     if (browser.webfuseSession.env.safeZone === "on") { document.getElementById("safeZone").style.strokeWidth = "3"; }
 
@@ -681,27 +756,29 @@ function getDeviceType() {
   return "desktop";
 }
 
-    const deviceType = getDeviceType();
-    let isPhone = false;
+function applyPopupViewport(viewport) {
+  lastLogicalViewport = viewport;
+  const useNarrowLayout = !isPhone && shouldAddPopupGutter(viewport.width, isPhone);
+  document.body.classList.toggle("is-phone", isPhone);
+  document.body.classList.toggle("is-narrow", useNarrowLayout);
+  document.body.style.width = "100%";
+  document.body.style.maxWidth = (isPhone || useNarrowLayout) ? "none" : "";
+  resizePopupViewport(viewport.width, viewport.height, isPhone);
+}
 
-    if (deviceType == "mobile") {
+  let isPhone = getDeviceType() == "mobile";
+  const initialScreenSize = await requestSessionScreenSize();
 
-        isPhone = true;
-    }
-
-browser.browserAction.resizePopup(isPhone ? width + 500 : width, height);
+applyPopupViewport(initialScreenSize);
 browser.browserAction.setPopupStyles({backgroundColor: 'transparent', padding:'0px', margin:'0px' });
 browser.browserAction.setPopupPosition({ top: '0px', left: '0px' });
 
-document.body.classList.toggle("is-phone", isPhone);
-
-if (isPhone) {
-  document.body.style.width = "100%";
-  document.body.style.maxWidth = "none";
-} else {
-  document.body.style.width = "100%";
-  document.body.style.maxWidth = "";
+async function syncPopupToSessionWindow() {
+  isPhone = getDeviceType() == "mobile";
+  applyPopupViewport(await requestSessionScreenSize());
 }
+
+window.addEventListener("resize", syncPopupToSessionWindow);
 
 
 
@@ -747,8 +824,8 @@ function suppressTouchFocus(element) {
 
 function setOverlayButtonsVisible(isVisible) {
   startButton.style.display = isVisible ? "block" : "none";
-  dragButton.style.display = isVisible ? "block" : "none";
-  closePopupButton.style.display = isVisible && isHostParticipantName() ? "block" : "none";
+  dragButton.style.display = (isPhone || isVisible) ? "block" : "none";
+  closePopupButton.style.display = isVisible ? "block" : "none";
 }
 
 // ---------------- DRAG MODE ----------------
@@ -873,47 +950,150 @@ function getDefaultStartAnchor() {
   let lastSentPayload = "";
   let leftDown = false;
   let rightDown = false;
-let playerNum = '1';
-let playerName = '';
-  const playerAssignments = new Map();
+let playerNum = '';
+let playerNumberRetryTimer = null;
 
 const startButton = document.getElementById("startButton");
 const exitHoldTarget = document.querySelector("#exitLabelGroup .exitHoldTarget");
 const closePopupButton = document.getElementById("closePopup");
+const vdoBackdrop = document.getElementById("vdoBackdrop");
+const VDO_BACKDROP_URL = "https://vdo.ninja/?view=MMmDSRAo&videobitrate=4000&quality=0&noaudio";
 
 let myName = '';
+
+function setAwaitingTurnState(isAwaitingTurn) {
+  const shouldHideUi = isAwaitingTurn && !isHostParticipantName();
+
+  document.body.classList.toggle("awaiting-turn", shouldHideUi);
+
+  if (shouldHideUi) {
+    tracking = false;
+    teardownVideoBackdrop();
+    labelGroup.style.visibility = "hidden";
+    exitLabelOverlay.style.visibility = "hidden";
+    return;
+  }
+
+  ensureVideoBackdrop();
+}
+
+function teardownVideoBackdrop() {
+  if (!vdoBackdrop) {
+    return;
+  }
+
+  if (vdoBackdrop.src !== "about:blank") {
+    vdoBackdrop.src = "about:blank";
+  }
+}
+
+function ensureVideoBackdrop() {
+  if (!vdoBackdrop) {
+    return;
+  }
+
+  if (vdoBackdrop.src !== VDO_BACKDROP_URL) {
+    vdoBackdrop.src = VDO_BACKDROP_URL;
+  }
+}
 
   function normalizeParticipantName(name) {
     return typeof name === "string" ? name.trim().toLowerCase() : "";
   }
 
-  function syncPlayerNumberFromAssignments() {
-    const normalizedMyName = normalizeParticipantName(myName);
-    if (!normalizedMyName) {
-      return false;
-    }
-
-    const assignedPlayerNum = playerAssignments.get(normalizedMyName);
-    if (!assignedPlayerNum) {
-      return false;
-    }
-
-    playerNum = assignedPlayerNum;
-    return true;
+browser.runtime.onMessage.addListener((message) => {
+  if (!message || typeof message !== "object") {
+    return;
   }
+
+  if (message.action === "viewport_dimensions_updated") {
+    lastLogicalViewport = message;
+    applyPopupViewport(message);
+    return;
+  }
+
+  if (message.action === "player_order_updated") {
+    playerNum = "";
+    lastSentPayload = "";
+    setAwaitingTurnState(true);
+    ensurePlayerNumber();
+    return;
+  }
+
+  if (message.action === "players_paused") {
+    teardownVideoBackdrop();
+    browser.browserAction.closePopup();
+  }
+});
+
+async function requestPlayerNumberFromBackground() {
+  const normalizedMyName = normalizeParticipantName(myName);
+  if (!normalizedMyName) {
+    return false;
+  }
+
+  try {
+    const response = await browser.runtime.sendMessage({
+      action: "request_player_number",
+      name: myName
+    });
+
+    if (!response || !response.playerNumber) {
+      setAwaitingTurnState(true);
+      return false;
+    }
+
+    playerNum = String(response.playerNumber);
+    setAwaitingTurnState(false);
+    return true;
+  } catch (err) {
+    console.error("Failed to fetch player number:", err);
+    setAwaitingTurnState(true);
+    return false;
+  }
+}
+
+function stopPlayerNumberRetry() {
+  if (!playerNumberRetryTimer) {
+    return;
+  }
+
+  clearInterval(playerNumberRetryTimer);
+  playerNumberRetryTimer = null;
+}
+
+function ensurePlayerNumber() {
+  requestPlayerNumberFromBackground().then((didResolve) => {
+    if (didResolve) {
+      stopPlayerNumberRetry();
+    }
+  });
+
+  if (playerNumberRetryTimer) {
+    return;
+  }
+
+  playerNumberRetryTimer = setInterval(async () => {
+    const didResolve = await requestPlayerNumberFromBackground();
+    if (didResolve) {
+      stopPlayerNumberRetry();
+    }
+  }, 1000);
+}
 
 function isHostParticipantName(name = myName) {
   return typeof name === "string" && name.trim().toLowerCase() === "anthony at jett foundation";
 }
 
 function syncCloseButtonVisibility() {
-  closePopupButton.style.display = isHostParticipantName() ? "block" : "none";
+  closePopupButton.style.display = "block";
 }
 
 suppressTouchFocus(startButton);
 suppressTouchFocus(dragButton);
 suppressTouchFocus(closePopupButton);
 syncCloseButtonVisibility();
+setAwaitingTurnState(true);
 
 if (isPhone) {
   document.addEventListener("touchstart", blurActiveElement, { passive: true });
@@ -924,6 +1104,7 @@ if (isPhone) {
     event.preventDefault();
     event.stopPropagation();
     blurActiveElement();
+    teardownVideoBackdrop();
     browser.browserAction.closePopup();
   }, { passive: false });
 
@@ -963,7 +1144,7 @@ async function getMyName() {
         const participants = await browser.webfuseSession.getParticipants();
         const me = participants.find(p => p.self === true);
         myName = me ? me.name : null;
-    syncPlayerNumberFromAssignments();
+  ensurePlayerNumber();
         console.log("Current participant name:", myName);
     syncCloseButtonVisibility();
     } catch (err) {
@@ -973,25 +1154,6 @@ async function getMyName() {
 
 getMyName();
 setTimeout(getMyName, 5000);
-
-
-
-browser.runtime.onMessage.addListener(async (message) => {
-if (typeof message === "string" && message.startsWith("set_player_number|")) {
-    const playerInfo = message.slice("set_player_number|".length).trim();  
-    const parts = playerInfo.split("|");
-  if (parts.length < 2) {
-    return;
-  }
-
-    playerName = parts[0];
-  playerAssignments.set(normalizeParticipantName(playerName), parts[1]);
-  syncPlayerNumberFromAssignments();
-
-console.log(playerNum);
-    }
-
-});
 
 function actionText() {
   return `seq:${seq} left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
@@ -1153,6 +1315,9 @@ function stopExitLabelHover(event) {
 
 function sendState(force = false) {
   if (!tracking || playerNum === '') {
+    if (tracking && playerNum === '') {
+      ensurePlayerNumber();
+    }
     return;
   }
 
@@ -1191,6 +1356,7 @@ function setButtonState(button, isDown) {
 }
 
 const start = () => {
+ ensureVideoBackdrop();
  if (!isPhone) {
    setOverlayButtonsVisible(false);
  } else {

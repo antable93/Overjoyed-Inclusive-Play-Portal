@@ -1,7 +1,14 @@
 let participantNames = [];  // list of all names
-let myName = "Anthony at Jett Foundation";          // your own name from the session
+let myName = null;
+let myClientIndex = null;
+let lastOpenedParticipantKey = null;
+let huddleModeEnabled = false;
 let selectedPlayers = [];   // names chosen by host
-let vdoTabId = null;
+let latestNewtabViewport = null;
+
+const HOST_NAME = "anthony at jett foundation";
+const POPUP_REOPEN_DELAY = 150;
+const POPUP_PATH = "popup.html";
 
 const SOCKET_CONFIGS = [
     { name: "socket1", url: "ws://localhost:50001/ws" }
@@ -87,32 +94,9 @@ SOCKET_CONFIGS.forEach(cfg => {
     pendingMessages[cfg.name] = [];
 });
 
-async function toggleHuddleModeSafely(times = 1, delayMs = 0) {
-    for (let attempt = 0; attempt < times; attempt += 1) {
-        try {
-            await browser.webfuseSession.toggleHuddleMode();
-            console.log("toggleHuddleMode() call completed");
-        } catch (err) {
-            console.error("toggleHuddleMode failed:", err);
-            return false;
-        }
+logParticipants();
 
-        if (delayMs > 0 && attempt < times - 1) {
-            await sleep(delayMs);
-        }
-    }
-
-    return true;
-}
-
-
-  // wait 30 seconds
-setTimeout(async () => {
-    logParticipants();
-    await toggleHuddleModeSafely();
-}, 15000);
-
-    function sendSafe(name, message) {
+function sendSafe(name, message) {
     const config = SOCKET_CONFIGS.find(socketConfig => socketConfig.name === name);
     if (!config) {
         return;
@@ -133,278 +117,541 @@ setTimeout(async () => {
 // -----------------------------
 // WebFuse Events
 // -----------------------------
-browser.webfuseSession.on.addListener(async (message) => {
-
-  // TURN CHANGE broadcasted
-    if (typeof message === "string" && message.startsWith("turn_change ")) {
-        console.log("turn broadcast received:", message);
-
-        // Extract comma-separated names
-        const namesStr = message.slice("turn_change ".length).trim();
-        const namesArray = namesStr.split(",").map(n => n.trim()).filter(Boolean);
-
-        // Update selected players
-        selectedPlayers = namesArray;  
-        console.log("Selected players updated:", selectedPlayers);
-
-                  updatePopupStatus();
-
-broadcastPlayerNumbers();
-        
-    }
-
-// PAUSE PLAYERS broadcasted
-    if (typeof message === "string" && message.startsWith("pause_players")) {
-                          revokePopupStatus();
-        
-    }
-
-
-    // OVERJOYED FORWARD
-        if (typeof message === "string" && message.includes("Overjoyed")) {
-
-               console.log("Sent to Wisej Player 1:", message);
-               sendSafe('socket1', message);
-          
-        }
-
-// PARTICIPANT JOINED
-if (message.event_type === "participant_joined") {
-
-        // wait 30 seconds before fetching participants
-        setTimeout(() => {
-            const participantsPromise = browser.webfuseSession.getParticipants();
-            participantsPromise.then(participants => {
-                // Normalize: event.clientIndex -> client_index
-                const p = participants.find(x => x.client_index === message.clientIndex);
-
-                if (p && !participantNames.some(x => x.client_index === p.client_index)) {
-                    participantNames.push({
-                        name: p.name,
-                        client_index: p.client_index
-                    });
-                }
-
-                console.log("JOINED:", participantNames);
-                populatePopup();
-            });
-        }, 20000); // 20 second delay
-    }
-
-    // PARTICIPANT LEFT
-    if (message.event_type === "participant_left") {
-        // Compare event.clientIndex to stored client_index
-        participantNames = participantNames.filter(
-            x => x.client_index !== message.clientIndex
-        );
-
-        console.log("LEFT:", participantNames);
-        populatePopup();
-        return;
-    }
-
-});
-
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function parseTurnChangeMessage(message) {
+    if (typeof message !== "string" || !message.startsWith("turn_change ")) {
+        return null;
+    }
+
+    return message.slice("turn_change ".length).trim()
+        .split(",")
+        .map(name => name.trim())
+        .filter(Boolean);
+}
+
+function isPausePlayersMessage(message) {
+    return typeof message === "string" && message.startsWith("pause_players");
+}
+
+function isOverjoyedMessage(message) {
+    return typeof message === "string" && message.includes("Overjoyed");
+}
+
+function isHost() {
+    return normalizeParticipantName(myName) === HOST_NAME;
+}
+
+function notifyRuntime(action, data = {}) {
+    return Promise.race([
+        browser.runtime.sendMessage({ action, ...data }).catch(() => undefined),
+        sleep(100).then(() => undefined)
+    ]);
+}
+
+function normalizeViewportDimensions(dimensions) {
+    if (!dimensions || typeof dimensions !== "object") {
+        return null;
+    }
+
+    const width = Number(dimensions.width);
+    const height = Number(dimensions.height);
+
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+        return null;
+    }
+
+    return {
+        width: Math.round(width),
+        height: Math.round(height)
+    };
+}
+
+async function getSessionScreenViewport() {
+    if (!browser.webfuseSession || typeof browser.webfuseSession.getScreenSize !== "function") {
+        return latestNewtabViewport;
+    }
+
+    try {
+        const screenSize = await browser.webfuseSession.getScreenSize();
+        const normalizedViewport = normalizeViewportDimensions(screenSize);
+
+        if (normalizedViewport) {
+            latestNewtabViewport = normalizedViewport;
+        }
+    } catch (err) {
+        console.error("Failed to get session screen size:", err);
+    }
+
+    return latestNewtabViewport;
+}
+
+function getPopupController() {
+    return browser.browserAction ?? browser.action ?? null;
+}
+
+function configureExtensionPopup() {
+    const popupController = getPopupController();
+    if (!popupController) {
+        return;
+    }
+
+    if (typeof popupController.enablePopup === "function") {
+        popupController.enablePopup();
+    }
+
+    if (typeof popupController.setPopup === "function") {
+        popupController.setPopup({ popup: POPUP_PATH });
+    }
+}
+
+async function closeExtensionPopup() {
+    const popupController = getPopupController();
+    if (!popupController || typeof popupController.closePopup !== "function") {
+        return;
+    }
+
+    await popupController.closePopup();
+}
+
+async function openExtensionPopup() {
+    const popupController = getPopupController();
+    if (!popupController || typeof popupController.openPopup !== "function") {
+        return false;
+    }
+
+    configureExtensionPopup();
+
+    try {
+        popupController.openPopup(true);
+        return true;
+    } catch (errorWithKeepOpen) {
+        try {
+            popupController.openPopup();
+            return true;
+        } catch (errorWithoutArgs) {
+            console.error("Failed to open popup:", errorWithoutArgs ?? errorWithKeepOpen);
+            return false;
+        }
+    }
+}
+
+async function openParticipantJoinPopup(clientIndex) {
+    if (clientIndex === null || clientIndex !== myClientIndex) {
+        return false;
+    }
+
+    if (isHost()) {
+        return false;
+    }
+
+    try {
+        if (browser.webfuseSession && typeof browser.webfuseSession.openNewTab === "function") {
+            browser.webfuseSession.openNewTab();
+            await sleep(POPUP_REOPEN_DELAY);
+            return await openExtensionPopup();
+        }
+
+        console.warn("webfuseSession.openNewTab is unavailable; falling back to the extension popup");
+        return await openExtensionPopup();
+    } catch (err) {
+        console.error("Failed to open participant join surface:", err);
+        return false;
+    }
+}
+
+async function ensureHuddleModeEnabled() {
+    if (huddleModeEnabled) {
+        return true;
+    }
+
+    if (!browser.webfuseSession || typeof browser.webfuseSession.toggleHuddleMode !== "function") {
+        console.error("Failed to toggle huddle mode: webfuseSession.toggleHuddleMode is unavailable");
+        return false;
+    }
+
+    try {
+        huddleModeEnabled = await browser.webfuseSession.toggleHuddleMode();
+        return huddleModeEnabled;
+    } catch (err) {
+        console.error("Failed to toggle huddle mode:", err);
+        return false;
+    }
+}
+
+async function ensureParticipantState() {
+    if (myName && participantNames.length) {
+        return true;
+    }
+
+    try {
+        await logParticipants();
+    } catch (err) {
+        console.error("Failed to ensure participant state:", err);
+    }
+
+    return Boolean(myName && participantNames.length);
+}
+
+async function handleTurnChange(message, options = {}) {
+    const namesArray = parseTurnChangeMessage(message);
+    if (!namesArray) {
+        return false;
+    }
+
+    console.log("turn broadcast received:", message);
+    selectedPlayers = namesArray;
+    console.log("Selected players updated:", selectedPlayers);
+    await notifyRuntime("player_order_updated", { selectedPlayers: [...selectedPlayers] });
+
+    if (!options.hostOnly || isHost()) {
+        await updatePopupStatus();
+    }
+
+    return true;
+}
+
+async function handlePausePlayers(message) {
+    if (!isPausePlayersMessage(message)) {
+        return false;
+    }
+
+    await notifyRuntime("players_paused");
+    await revokePopupStatus();
+    return true;
+}
+
+function forwardOverjoyedMessage(message, options = {}) {
+    if (!isOverjoyedMessage(message)) {
+        return false;
+    }
+
+    if (options.requireConnected && !connected.socket1) {
+        return true;
+    }
+
+    console.log("Sent to Wisej Player 1:", message);
+    sendSafe("socket1", message);
+    return true;
+}
+
+function getParticipantClientIndex(participant) {
+    if (!participant || typeof participant !== "object") {
+        return null;
+    }
+
+    return participant.client_index ?? participant.clientIndex ?? null;
+}
+
+function mapParticipantRecord(participant) {
+    return {
+        name: participant.name,
+        client_index: getParticipantClientIndex(participant)
+    };
+}
+
+function getParticipantKey(name, clientIndex) {
+    const normalizedName = normalizeParticipantName(name);
+
+    if (clientIndex !== null) {
+        return `client:${clientIndex}`;
+    }
+
+    if (normalizedName) {
+        return `name:${normalizedName}`;
+    }
+
+    return null;
+}
+
+async function maybeOpenJoinTabForSelf(previousParticipants = []) {
+    const selfKey = getParticipantKey(myName, myClientIndex);
+    if (!selfKey) {
+        lastOpenedParticipantKey = null;
+        return false;
+    }
+
+    if (lastOpenedParticipantKey === selfKey) {
+        return false;
+    }
+
+    const alreadyTracked = previousParticipants.some(participant => (
+        getParticipantKey(participant.name, participant.client_index) === selfKey
+    ));
+
+    if (alreadyTracked) {
+        return false;
+    }
+
+    if (isHost()) {
+        lastOpenedParticipantKey = selfKey;
+        await ensureHuddleModeEnabled();
+        return false;
+    }
+
+    const didOpen = await openParticipantJoinPopup(myClientIndex);
+    if (didOpen) {
+        lastOpenedParticipantKey = selfKey;
+    }
+
+    return didOpen;
+}
+
+function scheduleParticipantRefresh(clientIndex) {
+    (async () => {
+        try {
+            const participants = await browser.webfuseSession.getParticipants();
+            const resolvedClientIndex = clientIndex ?? null;
+            const previousParticipantNames = [...participantNames];
+            const me = participants.find(p => p.self === true);
+
+            participantNames = participants.map(mapParticipantRecord);
+            myName = me ? me.name : null;
+            myClientIndex = getParticipantClientIndex(me);
+
+            if (resolvedClientIndex !== null) {
+                const participant = participantNames.find(x => x.client_index === resolvedClientIndex);
+                if (!participant) {
+                    console.warn("Joined participant was not present in refreshed list yet:", resolvedClientIndex);
+                }
+
+                await openParticipantJoinPopup(resolvedClientIndex);
+            }
+
+            await maybeOpenJoinTabForSelf(previousParticipantNames);
+
+            console.log("JOINED:", participantNames);
+            await populatePopup();
+        } catch (err) {
+            console.error("Error refreshing participants after join:", err);
+        }
+    })();
+}
+
+function handleParticipantJoined(message) {
+    if (!message || message.event_type !== "participant_joined") {
+        return false;
+    }
+
+    scheduleParticipantRefresh(getParticipantClientIndex(message));
+    return true;
+}
+
+function handleParticipantLeft(message) {
+    if (!message || message.event_type !== "participant_left") {
+        return false;
+    }
+
+    const clientIndex = getParticipantClientIndex(message);
+
+    const departingParticipant = participantNames.find(
+        x => x.client_index === clientIndex
+    );
+
+    participantNames = participantNames.filter(
+        x => x.client_index !== clientIndex
+    );
+
+    if (departingParticipant) {
+        selectedPlayers = selectedPlayers.filter(
+            name => normalizeParticipantName(name) !== normalizeParticipantName(departingParticipant.name)
+        );
+        notifyRuntime("player_order_updated", { selectedPlayers: [...selectedPlayers] });
+    }
+
+    console.log("LEFT:", participantNames);
+    populatePopup();
+    return true;
+}
+
+function handleHuddleMode(message) {
+    if (!message || message.event_type !== "huddle_mode") {
+        return false;
+    }
+
+    huddleModeEnabled = Boolean(message.enabled);
+    return true;
+}
+
+function handleScreenResized(message) {
+    if (!message || message.event_type !== "screen_resized") {
+        return false;
+    }
+
+    latestNewtabViewport = normalizeViewportDimensions(message);
+
+    if (latestNewtabViewport) {
+        notifyRuntime("viewport_dimensions_updated", latestNewtabViewport);
+    }
+
+    return true;
+}
+
+browser.webfuseSession.on.addListener(async (message) => {
+    if (await handleTurnChange(message)) {
+        return;
+    }
+
+    if (await handlePausePlayers(message)) {
+        return;
+    }
+
+    if (forwardOverjoyedMessage(message)) {
+        return;
+    }
+
+    if (handleParticipantJoined(message)) {
+        return;
+    }
+
+    if (handleHuddleMode(message)) {
+        return;
+    }
+
+    if (handleScreenResized(message)) {
+        return;
+    }
+
+    handleParticipantLeft(message);
+});
+
 //STEP 1 --- Listen for messages from content script
 browser.runtime.onMessage.addListener(async (message) => {
     if (typeof message === "string" && message.includes("popup_ready")) {
-        //call step 2
-        logParticipants();
+        await logParticipants();
+        return {
+            action: "participant_list",
+            participants: participantNames.map(p => p.name)
+        };
     }
 
- if (message.action === "vdo_here") {
-    const tabs = await browser.webfuseSession.getTabs();
+    if (message && message.action === "viewport_dimensions_updated") {
+        latestNewtabViewport = await getSessionScreenViewport();
 
-    const vdoTab = tabs.find(t =>
-      t.url && message.url && t.url === message.url
-    );
-
-    if (!vdoTab) {
-      console.warn("VDO tab announced but not found yet");
-      return;
-    }
-
-    vdoTabId = vdoTab.id;
-    console.log("VDO tab registered:", vdoTabId);
-  }
-
-
- // OVERJOYED FORWARD
-        if (typeof message === "string" && message.includes("Overjoyed")) {
-
-        if (connected.socket1) {
-                   console.log("Sent to Wisej Player 1:", message);
-                   sendSafe('socket1', message);
-}
-          
+        if (latestNewtabViewport) {
+            notifyRuntime("viewport_dimensions_updated", latestNewtabViewport);
         }
 
- // TURN CHANGE from host (string format: "turn_change name1,name2,...")
-    if (typeof message === "string" && message.startsWith("turn_change ")) {
-        const namesStr = message.slice("turn_change ".length).trim();  // "name1,name2,name3"
-        const namesArray = namesStr.split(",").map(n => n.trim()).filter(Boolean);
-
-    
-            selectedPlayers = namesArray;  // up to 4 names
-            console.log("Selected players updated:", selectedPlayers);
-        
-    // Only host processes the runtime message to set selected players
-        if (isHost()) {  updatePopupStatus(); broadcastPlayerNumbers(); }
+        return {
+            viewport: latestNewtabViewport
+        };
     }
 
-// PAUSE PLAYERS runtime
-    if (typeof message === "string" && message.startsWith("pause_players")) {
-                          revokePopupStatus();
-        
+    if (message && message.action === "request_viewport_dimensions") {
+        latestNewtabViewport = await getSessionScreenViewport();
+
+        return {
+            viewport: latestNewtabViewport
+        };
     }
+
+    if (message && message.action === "request_player_number") {
+        return {
+            playerNumber: getPlayerNumberForName(message.name)
+        };
+    }
+
+    if (message && message.action === "check_join_tab") {
+        await logParticipants();
+        return {
+            participantName: myName,
+            clientIndex: myClientIndex
+        };
+    }
+
+    if (forwardOverjoyedMessage(message, { requireConnected: true })) {
+        return;
+    }
+
+    if (await handleTurnChange(message, { hostOnly: true })) {
+        return;
+    }
+
+    await handlePausePlayers(message);
 
 });
-
-function isHost() {
-    return myName && myName.toLowerCase() === "anthony at jett foundation";
-}
 
 //STEP 2 --- get participants and log their names
 async function logParticipants() {
     try {
+        const previousParticipantNames = [...participantNames];
         const participants = await browser.webfuseSession.getParticipants();
         console.log("Fetched participants:", participants);
 
-        // ALWAYS store objects, never strings
-        participantNames = participants.map(p => ({
-            name: p.name,
-            client_index: p.client_index
-        }));
+        participantNames = participants.map(mapParticipantRecord);
 
 console.log(participantNames);
 
         const me = participants.find(p => p.self === true);
         myName = me ? me.name : null;
+        myClientIndex = getParticipantClientIndex(me);
+        await maybeOpenJoinTabForSelf(previousParticipantNames);
 
     } catch (err) {
         console.error("Error getting participants:", err);
     }
 
-    populatePopup();
+    await populatePopup();
 }
 
 
 //STEP 3 --- update popup content and display status
 async function updatePopupStatus() {
-console.log("Name "+myName);
-console.log("Active players:", selectedPlayers);
+    const hasParticipantState = await ensureParticipantState();
 
-    if (!myName || !selectedPlayers.length) return;
+    console.log("Name " + myName);
+    console.log("Active players:", selectedPlayers);
 
-const shouldOpen = selectedPlayers.includes(myName);
+    if (!selectedPlayers.length) return;
 
-console.log("closing");
-       await browser.browserAction.closePopup();
-await closeGoogleTab();
-await sleep(200); // 100ms delay
-
-try {
-        await toggleHuddleModeSafely(2, 100);
-    } catch (err) {
-        console.error("toggleHuddleMode failed:", err);
-    }
-
-    if (shouldOpen) {
-await sleep(500); // 100ms delay
-  
-
-if (!myName.toLowerCase().includes("anthony at jett foundation")) {
-        try {
-await browser.webfuseSession.openTab("https://vdo.ninja/?view=MMmDSRAo&videobitrate=4000&quality=0&noaudio");
-            console.log("Tab opened successfully");
-        } catch (err) {
-            console.error("Failed to open tab:", err);
-        }     
-  await browser.browserAction.openPopup(true);
-
-}
-
-    } 
-
-if (!myName.toLowerCase().includes("anthony at jett foundation")) {
-
-await sleep(500);
-
-}
-
-}
-
-async function revokePopupStatus() {
-console.log("revoke");
-       await browser.browserAction.closePopup();
-await closeGoogleTab();
-await sleep(200); // 100ms delay
-
-try {
-        await toggleHuddleModeSafely(2, 100);
-    } catch (err) {
-        console.error("toggleHuddleMode failed:", err);
-    }
-}
-
-
-async function closeGoogleTab() {
-    const tabs = await browser.webfuseSession.getTabs();
-
-    const googleTab = tabs.find(t => t.url === "https://vdo.ninja/?view=MMmDSRAo&videobitrate=4000&quality=0&noaudio");
-
-    if (!googleTab) {
-        console.log("Google tab not found");
+    if (isHost()) {
+        await closeExtensionPopup();
         return;
     }
 
-    console.log("Closing Google tab with SSID:", googleTab.ssid);
+    const shouldOpen = !hasParticipantState || selectedPlayers.some(
+        playerName => normalizeParticipantName(playerName) === normalizeParticipantName(myName)
+    );
 
-    try {
-        await browser.webfuseSession.closeTab(googleTab.ssid);
-        console.log("Google tab closed");
-    } catch (err) {
-        console.error("Failed to close Google tab:", err);
+    await closeExtensionPopup();
+
+    if (shouldOpen) {
+        await sleep(POPUP_REOPEN_DELAY);
+        await openExtensionPopup();
     }
 }
 
-function populatePopup() {
-  
-    // Send the cleaned list to the popup
-    browser.tabs.sendMessage(null, {
+async function revokePopupStatus() {
+    console.log("revoke");
+    await closeExtensionPopup();
+}
+
+async function populatePopup() {
+    await notifyRuntime("participant_list", {
         action: "participant_list",
         participants: participantNames.map(p => p.name),
     });
 }
 
-function broadcastPlayerNumbers() {
-    if (!selectedPlayers.length) return;
+function normalizeParticipantName(name) {
+    return typeof name === "string" ? name.trim().toLowerCase() : "";
+}
+
+function getPlayerNumberForName(name) {
+    const normalizedName = normalizeParticipantName(name);
+    if (!normalizedName || !selectedPlayers.length) {
+        return null;
+    }
 
     const maxPlayers = 4;
     const playersToSend = selectedPlayers.slice(0, maxPlayers);
+    const playerIndex = playersToSend.findIndex((playerName) => normalizeParticipantName(playerName) === normalizedName);
 
-    playersToSend.forEach((name, index) => {
-     
-    // Only send to yourself if you are in selectedPlayers
-    const myIndex = selectedPlayers.findIndex(name => name === myName);
-    if (myIndex === -1) return; // I'm not a selected player
+    if (playerIndex === -1) {
+        return null;
+    }
 
-let playerNumber = index + 1;
-       // Delay by 5 seconds
-    setTimeout(() => {
-        browser.runtime.sendMessage("set_player_number|" + name + "|" + playerNumber);
-        console.log("Sent player number message for", name, "as Player", playerNumber);
-    }, 500);
-    });
-
-
-}
-
-async function setActiveParticipantName(newName) {
-    activeParticipantName = newName;   
-
+    return String(playerIndex + 1);
 }
