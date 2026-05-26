@@ -293,6 +293,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const moveDownButton = document.getElementById("moveDownButton");
   const livePlayerOrder = document.getElementById("livePlayerOrder");
   const PARTICIPANT_REFRESH_INTERVAL_MS = 2000;
+  const endSessionButton = document.getElementById("endSessionButton");
   let selectedNames = [];
   let availableParticipants = [];
   let selectedOrderIndex = -1;
@@ -378,14 +379,30 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-document.getElementById("endSessionButton").addEventListener("click", async () => {
-  try {
-    await browser.webfuseSession.end();
-    alert("Session ended!");
-  } catch (err) {
-    console.error("Failed to end session:", err);
-    alert("Could not end session.");
+  async function endSession() {
+    try {
+      await browser.webfuseSession.end();
+      alert("Session ended!");
+      return true;
+    } catch (err) {
+      console.error("Failed to end session:", err);
+      alert("Could not end session.");
+      return false;
+    }
   }
+
+  function openGoogle() {
+    browser.webfuseSession.window.location.href = "https://www.google.com/";
+    return true;
+  }
+
+endSessionButton.addEventListener("click", async () => {
+  if (isHostParticipantName()) {
+    await endSession();
+    return;
+  }
+
+  openGoogle();
 });
 
   widget.classList.add("open");
@@ -526,6 +543,11 @@ document.getElementById("endSessionButton").addEventListener("click", async () =
   browser.runtime.onMessage.addListener(message => {
     if (message.action === "participant_list") {
       applyParticipantList(message.participants);
+      return;
+    }
+
+    if (message.action === "end_session") {
+      return openGoogle();
     }
   });
 
@@ -569,9 +591,9 @@ else {return "HOST - Anthony";}
     browser.webfuseSession.broadcastMessage("pause_players");
     browser.runtime.sendMessage("pause_players");
 
-    if (!finalOrder.length) return;
-
-    const payload = "turn_change " + finalOrder.join(",");
+    const payload = finalOrder.length
+      ? "turn_change " + finalOrder.join(",")
+      : "turn_change";
     browser.webfuseSession.broadcastMessage(payload);
     browser.runtime.sendMessage(payload);
   };

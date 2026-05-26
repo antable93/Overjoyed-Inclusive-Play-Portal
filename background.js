@@ -122,7 +122,15 @@ function sleep(ms) {
 }
 
 function parseTurnChangeMessage(message) {
-    if (typeof message !== "string" || !message.startsWith("turn_change ")) {
+    if (typeof message !== "string") {
+        return null;
+    }
+
+    if (message === "turn_change") {
+        return [];
+    }
+
+    if (!message.startsWith("turn_change ")) {
         return null;
     }
 
@@ -604,15 +612,13 @@ async function updatePopupStatus() {
     console.log("Name " + myName);
     console.log("Active players:", selectedPlayers);
 
-    if (!selectedPlayers.length) return;
-
     if (isHost()) {
         await closeExtensionPopup();
         return;
     }
 
-    const shouldOpen = !hasParticipantState || selectedPlayers.some(
-        playerName => normalizeParticipantName(playerName) === normalizeParticipantName(myName)
+    const shouldOpen = !hasParticipantState || !myName || participantNames.some(
+        participant => normalizeParticipantName(participant.name) === normalizeParticipantName(myName)
     );
 
     await closeExtensionPopup();
