@@ -8,7 +8,6 @@ let latestNewtabViewport = null;
 
 const HOST_NAME = "anthony at jett foundation";
 const POPUP_REOPEN_DELAY = 150;
-const POPUP_PATH = "popup.html";
 
 const SOCKET_CONFIGS = [
     { name: "socket1", url: "ws://localhost:50001/ws" }
@@ -208,10 +207,6 @@ function configureExtensionPopup() {
 
     if (typeof popupController.enablePopup === "function") {
         popupController.enablePopup();
-    }
-
-    if (typeof popupController.setPopup === "function") {
-        popupController.setPopup({ popup: POPUP_PATH });
     }
 }
 

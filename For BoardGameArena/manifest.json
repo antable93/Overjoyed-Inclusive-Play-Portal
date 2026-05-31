@@ -2,20 +2,21 @@
   "manifest_version": 3,
   "name": "Webfuse - BoardGameArena",
   "version": "3.0",
+  "permissions": ["clipboardWrite", "storage", "tabs"],
   "content_scripts": [
     {
     "matches": ["<all_urls>"],
-    "js": ["content.js"]
+    "js": ["content-BGA.js"]
     }
   ],
     "background": {
-    "service_worker": "background.js"
+    "service_worker": "background-BGA.js"
   },
     "chrome_url_overrides": {
-    "newtab": "newtab.html"
+    "newtab": "newtab-BGA.html"
   },
   "action": {
-    "default_popup": "popup.html"
+    "default_popup": "popup-BGA.html"
 },
    "env": [
   { "key": "N",  "value": "ITEM<br>(TAP)" },
@@ -38,5 +39,5 @@
     }
 
    ],
-"permissions": ["clipboardWrite"]
+"host_permissions": ["<all_urls>"]
 }
