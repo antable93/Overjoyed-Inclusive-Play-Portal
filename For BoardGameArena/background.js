@@ -569,6 +569,15 @@ browser.runtime.onMessage.addListener(async (message) => {
         };
     }
 
+    if (message && message.action === "open_extension_popup") {
+        if (!isHost()) {
+            return { opened: false };
+        }
+
+        const opened = await openExtensionPopup();
+        return { opened };
+    }
+
     if (forwardOverjoyedMessage(message, { requireConnected: true })) {
         return;
     }

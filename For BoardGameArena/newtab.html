@@ -197,6 +197,16 @@ button:hover { background: #444; }
   background: #c55;
 }
 
+#openPopupButton {
+  position: fixed;
+  top: 58px;
+  right: 12px;
+  z-index: 10000;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: bold;
+}
+
     #livePlayerOrder {
         position: fixed;
         top: 400px;
@@ -233,6 +243,7 @@ body.non-host-newtab > * {
 <body>
 
 <button id="endSessionButton">End Session</button>
+<button id="openPopupButton">Open Popup</button>
 
 <div id="videoContainer">
 
@@ -294,6 +305,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const livePlayerOrder = document.getElementById("livePlayerOrder");
   const PARTICIPANT_REFRESH_INTERVAL_MS = 2000;
   const endSessionButton = document.getElementById("endSessionButton");
+  const openPopupButton = document.getElementById("openPopupButton");
   let selectedNames = [];
   let availableParticipants = [];
   let selectedOrderIndex = -1;
@@ -403,6 +415,14 @@ endSessionButton.addEventListener("click", async () => {
   }
 
   openGoogle();
+});
+
+openPopupButton.addEventListener("click", async () => {
+  if (!isHostParticipantName()) {
+    return;
+  }
+
+  await browser.runtime.sendMessage({ action: "open_extension_popup" }).catch(() => undefined);
 });
 
   widget.classList.add("open");

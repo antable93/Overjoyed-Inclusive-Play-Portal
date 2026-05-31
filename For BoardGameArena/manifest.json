@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Webfuse - BoardGameArena",
+  "version": "3.0",
+  "content_scripts": [
+    {
+    "matches": ["<all_urls>"],
+    "js": ["content.js"]
+    }
+  ],
+    "background": {
+    "service_worker": "background.js"
+  },
+    "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  },
+  "action": {
+    "default_popup": "popup.html"
+},
+   "env": [
+  { "key": "N",  "value": "ITEM<br>(TAP)" },
+  { "key": "NE", "value": "RIGHT" },
+  { "key": "E",  "value": "inactive" },
+  { "key": "SE", "value": "inactive" },
+  { "key": "S",  "value": "inactive" },
+  { "key": "SW", "value": "inactive" },
+  { "key": "W",  "value": "inactive" },
+  { "key": "NW", "value": "LEFT" },
+{ "key": "UPPER", "value": "inactive" },
+{ "key": "MIDDLE", "value": "inactive" },
+    {
+      "key": "LOWER",
+      "value": "inactive"
+    },
+    {
+      "key": "safeZone",
+      "value": "off"
+    }
+
+   ],
+"permissions": ["clipboardWrite"]
+}

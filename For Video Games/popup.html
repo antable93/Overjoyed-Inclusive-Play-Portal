@@ -1,0 +1,2903 @@
+<html>
+<head>
+<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+:root {
+  --viewport-pad: clamp(8px, 2vmin, 16px);
+  --phone-side-gutter: 500px;
+  --phone-vertical-offset: -8.333333%;
+  --gamepad-size: min(
+    calc(100dvw - (var(--viewport-pad) * 2)),
+    calc(100dvh - (var(--viewport-pad) * 2)),
+    600px
+  );
+}
+
+html {
+width:100%;
+height:100dvh;
+background-color: black;
+overflow:hidden;
+}
+
+ 
+
+html, body {
+  margin: 0;
+  padding: 0; 
+-webkit-touch-callout: none; /* disables long press menu */
+  -webkit-user-select: none;   /* disables text selection */
+  user-select: none;
+  overscroll-behavior: none;
+}
+
+
+body {
+  position: relative;
+  width: 100%;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;      /* vertical centering */
+  justify-content: center;  /* horizontal centering */
+  padding: var(--viewport-pad);
+  box-sizing: border-box;
+}
+
+body.awaiting-turn {
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 0;
+}
+
+body.awaiting-turn #gamepad {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#vdoBackdrop {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  width: min(100dvw, calc(100dvh * 16 / 9));
+  height: calc(min(100dvw, calc(100dvh * 16 / 9)) * 9 / 16);
+  transform: translateX(-50%);
+  border: 0;
+  background-color: #000;
+  pointer-events: none;
+  aspect-ratio: 16 / 9;
+}
+
+#vdoBackdrop {
+  z-index: 0;
+}
+
+body.is-phone,
+body.is-narrow, body.is-phone #vdoBackdrop,
+body.is-narrow #vdoBackdrop {
+  width: calc(100% - 500px)!important;
+  max-width: none;
+}
+
+body.is-phone #vdoBackdrop,
+body.is-narrow #vdoBackdrop {
+  left: calc(50% - 250px)!important;
+}
+
+body.is-phone #gamepad {
+  top: var(--phone-vertical-offset);
+}
+
+#gamepad {
+  position: relative;
+  z-index: 2;
+  container-type: inline-size;
+  aspect-ratio: 1 / 1;
+  width: var(--gamepad-size);
+  height: var(--gamepad-size);
+  max-width: 100%;
+  max-height: calc(100dvh - (var(--viewport-pad) * 2));
+  background-color: transparent;
+  overflow: hidden;
+  touch-action: none;
+  border-radius: clamp(12px, 2.5vmin, 18px);
+  transform-origin: top left;
+
+}
+
+#title {
+  opacity: 0.5;
+}
+
+#startButton {
+  position: absolute;
+  left: 50%;
+  top: clamp(52px, 13.2cqi, 90px);
+  transform: translate(-50%, -50%);
+  padding: clamp(10px, 2.6cqi, 16px) clamp(14px, 4.5cqi, 28px);
+  font-size: clamp(12px, 3.2cqi, 20px);
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: rgba(0, 167, 209,1);
+  border: clamp(1px, 0.35cqi, 2px) solid white;
+  border-radius: clamp(8px, 2.5cqi, 12px);
+  cursor: pointer;
+  z-index: 999;
+  backdrop-filter: blur(4px);
+  transition: 0.2s;
+  white-space: nowrap;
+}
+
+#startButton:hover {
+  background: rgba(0,0,0,0.85);
+  transform: translate(-50%, -50%) scale(1.05);
+}
+
+
+#cursorSquare {
+  position: absolute;
+  width: clamp(22px, 6.7cqi, 40px);
+  height: clamp(22px, 6.7cqi, 40px);
+  pointer-events: none;
+  z-index: 50;
+}
+
+/* Outer border / glow */
+#cursorBorder {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 clamp(3px, 1.2cqi, 6px) rgba(0,0,0,0.6);
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+/* Inner dot */
+#cursorDot {
+  position: absolute;
+  inset: clamp(1.5px, 0.5cqi, 3px); /* centers smaller circle */
+  border-radius: 50%;
+  background: rgb(0, 167, 209);
+  border: clamp(1px, 0.35cqi, 2px) solid black;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+
+#cursorSquare.glow {
+
+  transform: scale(1.15);
+}
+
+#cursorSquare.glow #cursorDot {
+
+background:white;
+}
+
+h3 {
+  font-family: monospace;
+  font-size: clamp(12px, 2vw, 18px);
+  text-align: center;
+  color: white;
+}
+
+.zone {
+  fill: rgba(0,0,0,0.5);
+  stroke: rgba(0,167,209);
+  stroke-width: 2px;
+  transition: fill-opacity 0.2s, stroke 0.2s;
+}
+
+.highlight {
+  fill: rgba(0, 200, 255, 1);
+  stroke: white;
+  stroke-width: 3px;
+}
+
+.permaHighlight {
+  fill: rgba(255, 255, 255, 0.5);
+}
+
+.permaHighlight:hover {
+  fill: rgba(255, 255, 255, 1);
+}
+
+.permaHighlight.highlight {
+  fill: rgba(0, 200, 255, 1);
+  stroke: white;
+  stroke-width: 3px;
+}
+
+#closePopup {
+  position: fixed;
+  z-index: 2;
+  right: clamp(8px, 2vmin, 12px);
+  bottom: clamp(8px, 2vmin, 12px);
+  padding: clamp(8px, 2vmin, 10px) clamp(12px, 3vmin, 14px);
+  font-size: clamp(12px, 2.8vmin, 14px);
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: rgba(0,0,0,0.75);
+  border: clamp(1px, 0.35vmin, 2px) solid #00a7d1;
+  border-radius: clamp(8px, 2vmin, 10px);
+  cursor: pointer;
+  z-index: 10000;
+  backdrop-filter: blur(4px);
+}
+
+#closePopup:hover {
+  background: rgba(0,0,0,0.9);
+}
+
+#settingsButton {
+  position: fixed;
+  top: clamp(8px, 2vmin, 12px);
+  right: clamp(8px, 2vmin, 12px);
+  padding: clamp(8px, 2vmin, 10px) clamp(12px, 3vmin, 14px);
+  font-size: clamp(12px, 2.8vmin, 14px);
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: rgba(0,0,0,0.75);
+  border: clamp(1px, 0.35vmin, 2px) solid #00a7d1;
+  border-radius: clamp(8px, 2vmin, 10px);
+  cursor: pointer;
+  z-index: 10002;
+  backdrop-filter: blur(4px);
+}
+
+#settingsButton:hover,
+#settingsButton[aria-expanded="true"] {
+  background: rgba(0, 167, 209, 0.9);
+}
+
+#tutorialButton {
+  position: fixed;
+  top: clamp(8px, 2vmin, 12px);
+  right: calc(clamp(8px, 2vmin, 12px) + 110px);
+  padding: clamp(8px, 2vmin, 10px) clamp(12px, 3vmin, 14px);
+  font-size: clamp(12px, 2.8vmin, 14px);
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: rgba(0,0,0,0.75);
+  border: clamp(1px, 0.35vmin, 2px) solid #00a7d1;
+  border-radius: clamp(8px, 2vmin, 10px);
+  cursor: pointer;
+  z-index: 10002;
+  backdrop-filter: blur(4px);
+  display: none;
+}
+
+#tutorialButton:hover {
+  background: rgba(0, 167, 209, 0.9);
+}
+
+#settingsPanel {
+  position: fixed;
+  top: calc(clamp(8px, 2vmin, 12px) + 44px);
+  right: clamp(8px, 2vmin, 12px);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(0, 0, 0, 0.82);
+  border: 1px solid #00a7d1;
+  border-radius: 8px;
+  backdrop-filter: blur(4px);
+  z-index: 10002;
+}
+
+#settingsPanel.is-open {
+  display: flex;
+}
+
+#quadrantTooltip {
+  position: absolute;
+  padding: clamp(5px, 1.5vmin, 6px) clamp(8px, 2.5vmin, 10px);
+  font-family: sans-serif;
+  font-size: clamp(12px, 2.5vmin, 14px);
+  font-weight: bold;
+  color: white;
+  background: rgba(0, 0, 0, 0.9);
+  border: clamp(1px, 0.25vmin, 1.5px) solid #00a7d1;
+  border-radius: clamp(5px, 1.5vmin, 6px);
+  pointer-events: none;
+  z-index: 1000;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+#quadrantTooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+    #safeZone {
+        stroke-width: 0%;
+    }
+
+.svgLabelText {
+  fill: white;
+  font-family: sans-serif;
+  font-size: clamp(12px, 3vmin, 18px);
+  font-weight: bold;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.svgLabelBox {
+  fill: rgba(0, 0, 0, 1);
+  stroke: #00a7d1;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.svgLabelBox.isActive {
+  stroke: #00c8ff;
+  stroke-width: 3;
+}
+
+.exitLabelBox {
+  fill: url(#holdGradient);
+}
+
+.exitLabelTextCompact {
+  font-size: 13px;
+}
+
+.exitLabelBox.isActive {
+  stroke: #00c8ff;
+  stroke-width: 3;
+}
+
+.exitHoldTarget {
+  cursor: pointer;
+}
+
+#exitLabelOverlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 60;
+}
+
+#dragButton {
+  position: static;
+  padding: clamp(8px, 2vmin, 10px) clamp(12px, 3vmin, 14px);
+  font-size: clamp(12px, 2.8vmin, 14px);
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: rgba(0,0,0,0.75);
+  border: clamp(1px, 0.35vmin, 2px) solid #00a7d1;
+  border-radius: clamp(8px, 2vmin, 10px);
+  cursor: grab;
+  z-index: 10001;
+}
+
+#dragButton.active {
+  background: rgba(0,167,209,1);
+  cursor: grabbing;
+}
+
+#pointerSensitivityControl {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  min-width: 150px;
+  color: white;
+  font-family: sans-serif;
+  font-size: clamp(12px, 2.8vmin, 14px);
+  font-weight: bold;
+  background: rgba(0,0,0,0.75);
+  border: 1px solid #00a7d1;
+  border-radius: 8px;
+  z-index: 10001;
+}
+
+#pointerSensitivitySlider {
+  width: 140px;
+  accent-color: #00a7d1;
+}
+
+#pointerSensitivityValue {
+  min-width: 36px;
+  text-align: center;
+}
+
+#modeOverrideControl {
+  position: static;
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  min-width: 150px;
+  color: white;
+  font-family: sans-serif;
+  font-size: clamp(12px, 2.8vmin, 14px);
+  font-weight: bold;
+  background: rgba(0,0,0,0.75);
+  border: 1px solid #00a7d1;
+  border-radius: 8px;
+  z-index: 10001;
+}
+
+#modeOverrideControl label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+#modeOverrideControl input[type="checkbox"] {
+  accent-color: #00a7d1;
+}
+
+body.is-phone #startButton {
+  padding: 8px 12px;
+  font-size: 11px;
+  border-width: 1px;
+  border-radius: 8px;
+}
+
+body.is-phone #quadrantTooltip {
+  display: none !important;
+}
+
+body.is-phone #pointerSensitivityControl {
+  display: flex;
+}
+
+body.is-narrow #closePopup, body.is-phone #closePopup {
+  right: calc(var(--phone-side-gutter) + 8px);
+}
+
+body.is-narrow #settingsButton,
+body.is-phone #settingsButton,
+body.is-narrow #settingsPanel,
+body.is-phone #settingsPanel {
+  right: calc(var(--phone-side-gutter) + 8px);
+}
+
+body.is-narrow #tutorialButton,
+body.is-phone #tutorialButton {
+  right: calc(var(--phone-side-gutter) + 118px);
+}
+
+body.is-phone #closePopup {
+  bottom: 8px;
+}
+
+/* Tutorial overlay for desktop pre-start */
+#tutorialOverlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+}
+
+#tutorialUnderlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#tutorialUnderlay.hidden {
+  display: none;
+}
+
+#tutorialOverlay.hidden {
+  display: none;
+}
+
+#tutorialCursor {
+  position: absolute;
+  width: clamp(22px, 6.7cqi, 40px);
+  height: clamp(22px, 6.7cqi, 40px);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(0, 167, 209, 0.5), 0 0 26px rgba(0, 208, 255, 0.35);
+  pointer-events: none;
+}
+
+#tutorialCursor::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: #00a7d1;
+  border: 1px solid #000;
+  transition: background 0.1s ease;
+}
+
+#tutorialCursor.clicking::after {
+  background: #fff;
+}
+
+#tutorialClickBurst {
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+#tutorialFingerPrimary,
+#tutorialFingerSecondary {
+  position: absolute;
+  width: 34px;
+  height: 56px;
+  border-radius: 20px 20px 14px 14px;
+  transform: translate(-50%, -50%) scale(1);
+  transform-origin: center;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(217, 235, 246, 0.92));
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.26);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#tutorialFingerPrimary::after,
+#tutorialFingerSecondary::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: inherit;
+}
+
+#tutorialFingerSecondary {
+  width: 30px;
+  height: 48px;
+  background: linear-gradient(180deg, rgba(198, 245, 255, 0.96), rgba(141, 226, 248, 0.9));
+}
+
+#tutorialTapRipple {
+  position: absolute;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.25);
+  pointer-events: none;
+  z-index: 0;
+}
+
+#zones {
+  position: relative;
+  z-index: 20;
+}
+
+#tutorialStatus {
+  position: absolute;
+  top: calc(clamp(52px, 13.2cqi, 90px) + clamp(30px, 7.2cqi, 48px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: clamp(4px, 1.2cqi, 7px) clamp(9px, 2.5cqi, 14px);
+  background: rgba(0, 0, 0, 0.82);
+  border: 4px solid rgba(0, 167, 209, 0.9);
+  border-radius: clamp(6px, 1.8cqi, 10px);
+  color: white;
+  font-family: sans-serif;
+  font-size: clamp(11px, 2.6cqi, 15px);
+  font-weight: bold;
+  white-space: nowrap;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+body.tutorial-playing #cursorSquare {
+  visibility: hidden;
+}
+</style>
+</head>
+<body>
+
+<iframe
+  id="vdoBackdrop"
+  src="https://vdo.ninja/?view=MMmDSRAo&videobitrate=4000&quality=0&noaudio&nocontrols"
+  allow="autoplay; fullscreen; camera; microphone; display-capture"
+  referrerpolicy="no-referrer"
+></iframe>
+
+<div id="gamepad">
+
+<button id="startButton">Click Here To Play</button>
+
+  <svg id="zones" viewBox="0 0 600 600" width="100%" height="100%">
+  <g id="svgContent" opacity="0.5">
+    <defs>
+      <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
+        <feDropShadow dx="5" dy="5" stdDeviation="4" flood-color="black"/>
+      </filter>
+    </defs>
+    
+    <path id="upperDZ" d="M 240,350 A 60,60 0 0,1 360,350 H 330 A 30,30 0 0,0 270,350 H 240 Z" class="zone" filter="url(#shadow)"/>
+    <path id="lowerDZ" d="M 240,350 A 60,60 0 0,1 360,350 H 330 A 30,30 0 0,0 270,350 H 240 Z" class="zone" transform="rotate(180 300 350)" filter="url(#shadow)"/>
+    <circle id="middleDZ-inner" cx="300" cy="350" r="30" class="zone" filter="url(#shadow)"/>
+
+<g id="outerZones" transform="translate(300,350) rotate(22.5)" filter="url(#shadow)">
+  <path id="outer0" d="M60,0 L180,0 A180,180 0 0 1 127,127 L42,42 A60,60 0 0 0 60,0 Z" class="zone"/>
+  <path id="outer1" d="M42,42 L127,127 A180,180 0 0 1 0,180 L0,60 A60,60 0 0 0 42,42 Z" class="zone"/>
+  <path id="outer2" d="M0,60 L0,180 A180,180 0 0 1 -127,127 L-42,42 A60,60 0 0 0 0,60 Z" class="zone"/>
+  <path id="outer3" d="M-42,42 L-127,127 A180,180 0 0 1 -180,0 L-60,0 A60,60 0 0 0 -42,42 Z" class="zone"/>
+  <path id="outer4" d="M-60,0 L-180,0 A180,180 0 0 1 -127,-127 L-42,-42 A60,60 0 0 0 -60,0 Z" class="zone"/>
+  <path id="outer5" d="M-42,-42 L-127,-127 A180,180 0 0 1 0,-180 L0,-60 A60,60 0 0 0 -42,-42 Z" class="zone"/>
+  <path id="outer6" d="M0,-60 L0,-180 A180,180 0 0 1 127,-127 L42,-42 A60,60 0 0 0 0,-60 Z" class="zone"/>
+  <path id="outer7" d="M42,-42 L127,-127 A180,180 0 0 1 180,0 L60,0 A60,60 0 0 0 42,-42 Z" class="zone"/>
+</g>
+    
+    <circle id="safeZone" cx="300" cy="350" r="95" fill="none" stroke="rgb(0, 167, 209)" stroke-width="3" stroke-dasharray="4,4" filter="url(#shadow)" />
+</g>
+
+<g id="svgLabels" pointer-events="none"></g>
+
+  </svg>
+
+
+  <div id="cursorSquare">
+  <div id="cursorBorder"></div>
+  <div id="cursorDot"></div>
+</div>
+
+<svg id="exitLabelOverlay" viewBox="0 0 600 600" width="100%" height="100%">
+  <defs>
+    <linearGradient id="holdGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00a7d1"/>
+      <stop offset="0%" stop-color="#00a7d1" id="holdFillBlue"/>
+      <stop offset="0%" stop-color="#000000" id="holdFillBlack"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </linearGradient>
+  </defs>
+  <g id="exitLabelGroup"></g>
+</svg>
+
+<h3 id="title">X: 000, Y: 000, Action: up</h3>
+
+<div id="tutorialUnderlay" class="hidden">
+  <div id="tutorialFingerPrimary"></div>
+  <div id="tutorialFingerSecondary"></div>
+  <div id="tutorialTapRipple"></div>
+</div>
+
+<div id="tutorialOverlay" class="hidden">
+  <div id="tutorialCursor"></div>
+  <div id="tutorialClickBurst"></div>
+  <div id="tutorialStatus"></div>
+</div>
+
+<div id="quadrantTooltip">Hold Click 2s to Exit</div>
+
+</div>
+
+<button id="settingsButton" aria-controls="settingsPanel" aria-expanded="false">Settings</button>
+<button id="tutorialButton">Tutorial</button>
+
+<div id="settingsPanel" aria-hidden="true">
+  <button id="dragButton">Click To Reposition Overlay</button>
+
+  <div id="modeOverrideControl">
+    <label>
+      <input id="forceDesktopMode" type="checkbox">
+      Desktop Mode
+    </label>
+    <label>
+      <input id="forcePhoneMode" type="checkbox">
+      Phone Mode
+    </label>
+  </div>
+
+  <div id="pointerSensitivityControl">
+    <label for="pointerSensitivitySlider">Mouse Sensitivity</label>
+    <input id="pointerSensitivitySlider" type="range" min="0.05" max="1.5" step="0.05" value="0.30">
+    <div id="pointerSensitivityValue">0.30x</div>
+  </div>
+</div>
+
+<button id="closePopup">Close</button>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const svg = document.getElementById("zones");
+  const labelGroup = document.getElementById("svgLabels");
+  const exitLabelGroup = document.getElementById("exitLabelGroup");
+  const exitLabelOverlay = document.getElementById("exitLabelOverlay");
+  labelGroup.style.visibility = "hidden";
+  exitLabelOverlay.style.visibility = "hidden";
+
+  const cx = 300;
+  const cy = 350;
+  const ROT = 22.5 * Math.PI / 180;
+  const inactiveCompassLabel = "inactive";
+
+function getCompassLabels() {
+  return [
+    browser.webfuseSession.env.SE,
+    browser.webfuseSession.env.S,
+    browser.webfuseSession.env.SW,
+    browser.webfuseSession.env.W,
+    browser.webfuseSession.env.NW,
+    browser.webfuseSession.env.N,
+    browser.webfuseSession.env.NE,
+    browser.webfuseSession.env.E
+  ];
+}
+
+function isInactiveCompassLabel(text) {
+  return String(text ?? "").trim().toLowerCase() === inactiveCompassLabel;
+}
+
+function isOuterQuadrantEnabled(index) {
+  const compassLabels = getCompassLabels();
+  return !isInactiveCompassLabel(compassLabels[index]);
+}
+
+function getDeadzoneLabel(zoneId) {
+  if (zoneId === "upperDZ") {
+    return browser.webfuseSession.env.UPPER;
+  }
+
+  if (zoneId === "middleDZ-inner") {
+    return browser.webfuseSession.env.MIDDLE;
+  }
+
+  if (zoneId === "lowerDZ" && Object.prototype.hasOwnProperty.call(browser.webfuseSession.env, "LOWER")) {
+    return browser.webfuseSession.env.LOWER;
+  }
+
+  return null;
+}
+
+function isDeadzoneEnabled(zoneId) {
+  const label = getDeadzoneLabel(zoneId);
+  return label == null || !isInactiveCompassLabel(label);
+}
+
+window.isOverjoyedDeadzoneEnabled = isDeadzoneEnabled;
+
+function applyQuadrantVisibility() {
+  for (let i = 0; i < 8; i++) {
+    const path = document.getElementById(`outer${i}`);
+    if (!path) continue;
+    path.style.display = isOuterQuadrantEnabled(i) ? "" : "none";
+  }
+
+  ["upperDZ", "middleDZ-inner", "lowerDZ"].forEach((zoneId) => {
+    const path = document.getElementById(zoneId);
+    if (!path) {
+      return;
+    }
+
+    path.style.display = isDeadzoneEnabled(zoneId) ? "" : "none";
+  });
+}
+
+window.isOverjoyedOuterQuadrantEnabled = (zoneIdOrIndex) => {
+  const index = typeof zoneIdOrIndex === "number"
+    ? zoneIdOrIndex
+    : Number(String(zoneIdOrIndex).replace("outer", ""));
+
+  if (!Number.isInteger(index) || index < 0 || index > 7) {
+    return true;
+  }
+
+  return isOuterQuadrantEnabled(index);
+};
+
+window.getOverjoyedActiveOuterQuadrants = () => {
+  const activeZones = [];
+
+  for (let i = 0; i < 8; i++) {
+    if (isOuterQuadrantEnabled(i)) {
+      activeZones.push(`outer${i}`);
+    }
+  }
+
+  return activeZones;
+};
+
+function addSvgLabel(x, y, text, zoneId = null) {
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  if (!text) return;
+
+  const padX = 10;
+  const padY = 6;
+
+  if (zoneId) {
+    g.dataset.zoneId = zoneId;
+  }
+
+  const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  populateSvgLabelText(t, x, y, text);
+  t.classList.add("svgLabelText");
+
+  g.appendChild(t);
+  labelGroup.appendChild(g);
+
+ 
+requestAnimationFrame(() => {
+  const bbox = t.getBBox();
+  if (!bbox.width) return;
+
+  const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  r.setAttribute("x", bbox.x - padX);
+  r.setAttribute("y", bbox.y - padY);
+  r.setAttribute("width", bbox.width + padX * 2);
+  r.setAttribute("height", bbox.height + padY * 2);
+  r.setAttribute("rx", 6);
+  r.setAttribute("ry", 6);
+  r.classList.add("svgLabelBox");
+
+  if (zoneId) {
+    r.dataset.zoneId = zoneId;
+  }
+
+  g.insertBefore(r, t);
+});
+
+}
+
+function populateSvgLabelText(textNode, x, y, text) {
+  const labelLines = String(text).split(/<br\s*\/?>/i);
+  textNode.setAttribute("x", x);
+  textNode.setAttribute("y", y);
+  textNode.textContent = "";
+
+  if (labelLines.length === 1) {
+    textNode.textContent = labelLines[0];
+    return;
+  }
+
+  const lineHeightEm = 1.2;
+  const firstLineOffsetEm = -((labelLines.length - 1) * lineHeightEm) / 2;
+
+  labelLines.forEach((lineText, index) => {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+    line.setAttribute("x", x);
+    line.setAttribute("dy", `${index === 0 ? firstLineOffsetEm : lineHeightEm}em`);
+    line.textContent = lineText;
+    textNode.appendChild(line);
+  });
+}
+
+function addExitLabel(x, y, text, compact = false) {
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  if (!text) return;
+
+  const padX = 10;
+  const padY = 6;
+
+  g.classList.add("exitHoldTarget");
+  g.setAttribute("pointer-events", "all");
+
+  const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+  populateSvgLabelText(t, x, y, text);
+  t.classList.add("svgLabelText");
+  if (compact) {
+    t.classList.add("exitLabelTextCompact");
+  }
+
+  g.appendChild(t);
+  exitLabelGroup.appendChild(g);
+
+  requestAnimationFrame(() => {
+    const bbox = t.getBBox();
+    if (!bbox.width) return;
+
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    r.setAttribute("x", bbox.x - padX);
+    r.setAttribute("y", bbox.y - padY);
+    r.setAttribute("width", bbox.width + padX * 2);
+    r.setAttribute("height", bbox.height + padY * 2);
+    r.setAttribute("rx", 6);
+    r.setAttribute("ry", 6);
+    r.classList.add("svgLabelBox");
+    r.classList.add("exitLabelBox");
+
+    g.insertBefore(r, t);
+  });
+}
+
+  function getPathCentroid(path) {
+    const len = path.getTotalLength();
+    let sx = 0, sy = 0;
+    const samples = 100;
+
+    for (let i = 0; i <= samples; i++) {
+      const pt = path.getPointAtLength((i / samples) * len);
+      sx += pt.x;
+      sy += pt.y;
+    }
+
+    return { x: sx / (samples + 1), y: sy / (samples + 1) };
+  }
+
+  function buildLabels() {
+    labelGroup.innerHTML = "";
+    exitLabelGroup.innerHTML = "";
+    applyQuadrantVisibility();
+    const lowerDzEnabled = isDeadzoneEnabled("lowerDZ");
+    const isPhoneLayout = document.body.classList.contains("is-phone");
+    const exitLabelText = isPhoneLayout
+      ? "Exit"
+      : (lowerDzEnabled ? "Exit (Hold)" : "Hold Click in Center to Unlock Mouse");
+
+    // Center / Up / Down
+    if (isDeadzoneEnabled("middleDZ-inner")) {
+      addSvgLabel(cx, cy, browser.webfuseSession.env.MIDDLE, "middleDZ-inner");
+    }
+
+    if (isDeadzoneEnabled("upperDZ")) {
+      addSvgLabel(cx, cy - 45, browser.webfuseSession.env.UPPER, "upperDZ");
+    }
+
+    addExitLabel(cx, cy + 45, exitLabelText, !lowerDzEnabled);
+
+    const compassLabels = getCompassLabels();
+
+    for (let i = 0; i < 8; i++) {
+      const path = document.getElementById(`outer${i}`);
+      if (!path || isInactiveCompassLabel(compassLabels[i])) continue;
+
+      const c = getPathCentroid(path);
+
+      const x = c.x * Math.cos(ROT) - c.y * Math.sin(ROT) + cx;
+      const y = c.x * Math.sin(ROT) + c.y * Math.cos(ROT) + cy;
+
+      addSvgLabel(x, y, compassLabels[i], `outer${i}`);
+    }
+  }
+
+  window.rebuildOverjoyedLabels = buildLabels;
+  buildLabels();
+});
+</script>
+
+
+<script>
+window.onload = async () => {
+
+const POPUP_GUTTER_WIDTH = 500;
+let lastLogicalViewport = null;
+
+function shouldAddPopupGutter(width, isPhoneLayout) {
+  return isPhoneLayout || width < 900;
+}
+
+function resizePopupViewport(width, height, isPhoneLayout) {
+  const shouldAddPhoneGutter = shouldAddPopupGutter(width, isPhoneLayout);
+  browser.browserAction.resizePopup(shouldAddPhoneGutter ? width + POPUP_GUTTER_WIDTH : width, height);
+}
+
+function getFallbackPopupScreenSize() {
+  const logicalWidth = document.body.classList.contains("is-narrow")
+    ? window.innerWidth - POPUP_GUTTER_WIDTH
+    : window.innerWidth;
+
+  return {
+    width: Math.max(logicalWidth, 320),
+    height: Math.max(window.innerHeight, 240)
+  };
+}
+
+async function requestSessionScreenSize() {
+  try {
+    if (browser.webfuseSession && typeof browser.webfuseSession.getScreenSize === "function") {
+      const screenSize = await browser.webfuseSession.getScreenSize();
+      if (screenSize && Number.isFinite(Number(screenSize.width)) && Number.isFinite(Number(screenSize.height))) {
+        return {
+          width: Math.max(Math.round(Number(screenSize.width)), 320),
+          height: Math.max(Math.round(Number(screenSize.height)), 240)
+        };
+      }
+    }
+  } catch (err) {
+    console.error("Failed to fetch session screen size:", err);
+  }
+
+  return getFallbackPopupScreenSize();
+}
+
+function getZoomScale(el) {
+  const rect = el.getBoundingClientRect();
+  return {
+    x: el.clientWidth / rect.width,
+    y: el.clientHeight / rect.height
+  };
+}
+
+document.getElementById("closePopup").addEventListener("click", async () => {
+  await handleClosePopupAction();
+});
+
+window.addEventListener("beforeunload", teardownVideoBackdrop);
+
+    if (browser.webfuseSession.env.safeZone === "on") { document.getElementById("safeZone").style.strokeWidth = "3"; }
+
+
+const lowerDZ = document.getElementById("lowerDZ");
+const container = document.getElementById("container");
+
+if (window.isOverjoyedDeadzoneEnabled("lowerDZ")) {
+  lowerDZ.classList.add("permaHighlight");
+}
+
+function getDeviceType() {
+  // Modern browsers (Chromium, some WebViews)
+  if (navigator.userAgentData) {
+    return navigator.userAgentData.mobile ? "mobile" : "desktop";
+  }
+
+  // Fallback for Firefox, Safari, older browsers and iPadOS desktop-class UA.
+  const ua = (navigator.userAgent || "").toLowerCase();
+  const platform = (navigator.platform || "").toLowerCase();
+  const maxTouchPoints = Number(navigator.maxTouchPoints || 0);
+  const hasCoarsePointer = window.matchMedia
+    ? window.matchMedia("(pointer: coarse)").matches
+    : false;
+
+  if (/android|iphone|ipad|ipod|mobile|tablet|silk|kindle|playbook|bb10|mobi/.test(ua)) {
+    return "mobile";
+  }
+
+  // iPadOS can report as Mac; touch + Mac platform is a reliable signal.
+  if (platform.includes("mac") && maxTouchPoints > 1) {
+    return "mobile";
+  }
+
+  // Final heuristic for mobile-first touch devices when UA lies.
+  if (maxTouchPoints > 0 && hasCoarsePointer) {
+    return "mobile";
+  }
+
+  return "desktop";
+}
+
+function applyPopupViewport(viewport) {
+  lastLogicalViewport = viewport;
+  const useNarrowLayout = !isPhone && shouldAddPopupGutter(viewport.width, isPhone);
+  document.body.classList.toggle("is-phone", isPhone);
+  document.body.classList.toggle("is-narrow", useNarrowLayout);
+  document.body.style.width = "100%";
+  document.body.style.maxWidth = (isPhone || useNarrowLayout) ? "none" : "";
+  resizePopupViewport(viewport.width, viewport.height, isPhone);
+}
+
+let modeOverride = null;
+
+function resolveIsPhoneMode() {
+  if (modeOverride === "phone") {
+    return true;
+  }
+
+  if (modeOverride === "desktop") {
+    return false;
+  }
+
+  return getDeviceType() == "mobile";
+}
+
+  let isPhone = resolveIsPhoneMode();
+  const initialScreenSize = await requestSessionScreenSize();
+
+applyPopupViewport(initialScreenSize);
+browser.browserAction.setPopupStyles({backgroundColor: 'transparent', padding:'0px', margin:'0px' });
+browser.browserAction.setPopupPosition({ top: '0px', left: '0px' });
+
+function reopenPopupOnResize() {
+  const popupController = browser.browserAction ?? browser.action;
+  if (!popupController || typeof popupController.openPopup !== "function") {
+    return;
+  }
+
+  try {
+    popupController.openPopup(true);
+  } catch (errorWithKeepOpen) {
+    try {
+      popupController.openPopup();
+    } catch (errorWithoutArgs) {
+      console.error("Failed to reopen popup on resize:", errorWithoutArgs ?? errorWithKeepOpen);
+    }
+  }
+}
+
+async function syncPopupToSessionWindow() {
+  isPhone = resolveIsPhoneMode();
+  applyPopupViewport(await requestSessionScreenSize());
+  reopenPopupOnResize();
+}
+
+window.addEventListener("resize", syncPopupToSessionWindow);
+
+
+
+  const gamepad = document.getElementById('gamepad');
+  const DEFAULT_POINTER_LOCK_SENSITIVITY = 0.3;
+  const SVG_VIEWBOX_SIZE = 600;
+  const CENTER_Y_RATIO = 350 / SVG_VIEWBOX_SIZE;
+  let pointerLockSensitivity = DEFAULT_POINTER_LOCK_SENSITIVITY;
+
+function scaleSvgUnits(value) {
+  return (Math.min(gamepad.clientWidth, gamepad.clientHeight) / SVG_VIEWBOX_SIZE) * value;
+}
+
+function getPadCenter() {
+  return {
+    x: gamepad.clientWidth / 2,
+    y: gamepad.clientHeight * CENTER_Y_RATIO
+  };
+}
+
+function blurActiveElement() {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+}
+
+function suppressTouchFocus(element) {
+  if (!element) {
+    return;
+  }
+
+  element.setAttribute("tabindex", "-1");
+
+  const preventFocus = (event) => {
+    event.preventDefault();
+    blurActiveElement();
+  };
+
+  element.addEventListener("pointerdown", preventFocus);
+  element.addEventListener("pointerup", preventFocus);
+  element.addEventListener("touchstart", preventFocus, { passive: false });
+  element.addEventListener("touchend", preventFocus, { passive: false });
+}
+
+let overlayButtonsVisible = true;
+let settingsPanelOpen = false;
+let phoneTutorialDismissed = false;
+let tutorialSingleRun = false;
+let isAwaitingTurnPopup = false;
+
+function setSettingsPanelOpen(shouldOpen) {
+  settingsPanelOpen = shouldOpen;
+  settingsPanel.classList.toggle("is-open", shouldOpen && overlayButtonsVisible);
+  settingsPanel.setAttribute("aria-hidden", String(!(shouldOpen && overlayButtonsVisible)));
+  settingsButton.setAttribute("aria-expanded", String(shouldOpen && overlayButtonsVisible));
+}
+
+function syncSettingsControlsVisibility() {
+  const hideSettingsAndTutorialUi = isAwaitingTurnPopup;
+  const isTutorialPlaying = document.body.classList.contains("tutorial-playing");
+
+  settingsButton.style.display = (overlayButtonsVisible && !hideSettingsAndTutorialUi) ? "block" : "none";
+  tutorialButton.style.display = (overlayButtonsVisible && isPhone && !hideSettingsAndTutorialUi && !isTutorialPlaying) ? "block" : "none";
+
+  if (!overlayButtonsVisible || hideSettingsAndTutorialUi) {
+    setSettingsPanelOpen(false);
+  }
+
+  dragButton.style.display = overlayButtonsVisible ? "block" : "none";
+  pointerSensitivityControl.style.display = overlayButtonsVisible ? "flex" : "none";
+}
+
+function setOverlayButtonsVisible(isVisible) {
+  overlayButtonsVisible = isVisible;
+  startButton.style.display = (!isPhone && isVisible) ? "block" : "none";
+  syncSettingsControlsVisibility();
+  closePopupButton.style.display = (isVisible && isHostParticipantName()) ? "block" : "none";
+}
+
+// ---------------- DRAG MODE ----------------
+const settingsButton = document.getElementById("settingsButton");
+const tutorialButton = document.getElementById("tutorialButton");
+const settingsPanel = document.getElementById("settingsPanel");
+const dragButton = document.getElementById("dragButton");
+const modeOverrideControl = document.getElementById("modeOverrideControl");
+const forceDesktopModeCheckbox = document.getElementById("forceDesktopMode");
+const forcePhoneModeCheckbox = document.getElementById("forcePhoneMode");
+const pointerSensitivityControl = document.getElementById("pointerSensitivityControl");
+const pointerSensitivitySlider = document.getElementById("pointerSensitivitySlider");
+const pointerSensitivityValue = document.getElementById("pointerSensitivityValue");
+
+function syncModeOverrideCheckboxes() {
+  forceDesktopModeCheckbox.checked = modeOverride === "desktop";
+  forcePhoneModeCheckbox.checked = modeOverride === "phone";
+}
+
+function refreshModeOverrideState() {
+  const previousIsPhone = isPhone;
+  isPhone = resolveIsPhoneMode();
+
+  if (lastLogicalViewport) {
+    applyPopupViewport(lastLogicalViewport);
+  }
+
+  syncSettingsControlsVisibility();
+  setOverlayButtonsVisible(overlayButtonsVisible);
+
+  if (previousIsPhone !== isPhone && document.pointerLockElement === gamepad && isPhone) {
+    document.exitPointerLock();
+  }
+}
+
+function setModeOverride(nextOverride) {
+  modeOverride = nextOverride;
+  syncModeOverrideCheckboxes();
+  refreshModeOverrideState();
+}
+
+forceDesktopModeCheckbox.addEventListener("change", () => {
+  if (forceDesktopModeCheckbox.checked) {
+    setModeOverride("desktop");
+    return;
+  }
+
+  setModeOverride(forcePhoneModeCheckbox.checked ? "phone" : null);
+});
+
+forcePhoneModeCheckbox.addEventListener("change", () => {
+  if (forcePhoneModeCheckbox.checked) {
+    setModeOverride("phone");
+    return;
+  }
+
+  setModeOverride(forceDesktopModeCheckbox.checked ? "desktop" : null);
+});
+
+syncModeOverrideCheckboxes();
+
+settingsButton.addEventListener("click", (event) => {
+  event.stopPropagation();
+  setSettingsPanelOpen(!settingsPanelOpen);
+  blurActiveElement();
+});
+
+tutorialButton.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (!isPhone || tracking) {
+    return;
+  }
+
+  tutorialSingleRun = true;
+  startTutorial(true);
+  blurActiveElement();
+});
+
+settingsPanel.addEventListener("click", (event) => {
+  event.stopPropagation();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && settingsPanelOpen) {
+    setSettingsPanelOpen(false);
+  }
+});
+
+function syncPointerSensitivityUi() {
+  pointerSensitivitySlider.value = String(pointerLockSensitivity.toFixed(2));
+  pointerSensitivityValue.textContent = `${pointerLockSensitivity.toFixed(2)}x`;
+}
+
+pointerSensitivitySlider.addEventListener("input", () => {
+  pointerLockSensitivity = Number(pointerSensitivitySlider.value);
+  syncPointerSensitivityUi();
+});
+
+syncPointerSensitivityUi();
+syncSettingsControlsVisibility();
+
+let dragEnabled = false;
+let draggingPad = false;
+let dragStartX = 0;
+let dragStartY = 0;
+let padX = 0;
+let padY = 0;
+
+dragButton.addEventListener("pointerdown", () => {
+  dragEnabled = !dragEnabled;
+
+  dragButton.classList.toggle("active", dragEnabled);
+  dragButton.textContent = dragEnabled
+    ? "Click To Lock Overlay"
+    : "Click To Reposition Overlay";
+
+  if (!dragEnabled) {
+    setSettingsPanelOpen(false);
+  }
+});
+
+function startDrag(x, y) {
+  draggingPad = true;
+  dragStartX = x - padX;
+  dragStartY = y - padY;
+}
+
+function doDrag(x, y) {
+  if (!draggingPad) return;
+  padX = x - dragStartX;
+  padY = y - dragStartY;
+  gamepad.style.transform = `translate(${padX}px, ${padY}px)`;
+}
+
+function endDrag() {
+  draggingPad = false;
+}
+
+// Mouse
+document.addEventListener("mousedown", (e) => {
+  if (!dragEnabled) return;
+  if (!gamepad.contains(e.target)) return;
+  startDrag(e.clientX, e.clientY);
+});
+
+document.addEventListener("mousemove", (e) => {
+  if (!dragEnabled) return;
+  doDrag(e.clientX, e.clientY);
+});
+
+document.addEventListener("mouseup", endDrag);
+
+// Touch
+document.addEventListener("touchstart", (e) => {
+  if (!dragEnabled) return;
+  if (!gamepad.contains(e.target)) return;
+  const t = e.touches[0];
+  startDrag(t.clientX, t.clientY);
+}, { passive: false });
+
+document.addEventListener("touchmove", (e) => {
+  if (!dragEnabled) return;
+  const t = e.touches[0];
+  doDrag(t.clientX, t.clientY);
+  e.preventDefault();
+}, { passive: false });
+
+document.addEventListener("touchend", endDrag);
+
+  const square = document.getElementById('cursorSquare');
+  const title = document.getElementById('title');
+  const labelGroup = document.getElementById('svgLabels');
+  const exitLabelOverlay = document.getElementById('exitLabelOverlay');
+    let zoneId = null;
+
+function getDesktopExitHoldZoneId() {
+  if (!isPhone && !window.isOverjoyedDeadzoneEnabled("lowerDZ")) {
+    return "outer5";
+  }
+
+  return "lowerDZ";
+}
+
+function isExitHoldZone(id = zoneId) {
+  return id === getDesktopExitHoldZoneId();
+}
+
+function getExitLabelText() {
+  if (isPhone) {
+    return "Exit";
+  }
+
+  if (!isPhone && !window.isOverjoyedDeadzoneEnabled("lowerDZ")) {
+    return "Hold Click<br>in Center to<br>Unlock Mouse";
+  }
+
+  return "Exit (Hold)";
+}
+
+function getNorthStartAnchor() {
+  return {
+    x: gamepad.clientWidth / 2,
+    y: gamepad.clientHeight * 0.2
+  };
+}
+
+function getDefaultStartAnchor() {
+  return {
+    x: gamepad.clientWidth / 2,
+    y: gamepad.clientHeight * CENTER_Y_RATIO
+  };
+}
+
+  let squareX = getDefaultStartAnchor().x;
+  let squareY = getDefaultStartAnchor().y;
+  let lastHighlight = null;
+  let lastLabelHighlight = null;
+  let tracking = false;
+  let isDragging = false;
+  let lastTouchClientX = null;
+  let lastTouchClientY = null;
+  let lastTapAt = 0;
+  let doubleTapActive = false;
+  let holdTimer = null;
+  let exitLabelHoverActive = false;
+  let exitLabelHoldActive = false;
+  let seq = 0;
+  let lastSentPayload = "";
+  let leftDown = false;
+  let rightDown = false;
+let playerNum = '';
+let playerNumberRetryTimer = null;
+
+const startButton = document.getElementById("startButton");
+const exitHoldTarget = document.querySelector("#exitLabelGroup .exitHoldTarget");
+const closePopupButton = document.getElementById("closePopup");
+const vdoBackdrop = document.getElementById("vdoBackdrop");
+const VDO_BACKDROP_URL = "https://vdo.ninja/?view=MMmDSRAo&quality=0&videobitrate=6000&scale=100&framerate=60&noaudio&nocontrols";
+const VDO_AWAITING_TURN_URL = "https://vdo.ninja/?view=EApduD5&videobitrate=10000&proaudio&quality=0&noaudio&nocontrols";
+
+let myName = '';
+let myNameRetryTimer = null;
+
+function stopMyNameRetry() {
+  if (!myNameRetryTimer) {
+    return;
+  }
+
+  clearInterval(myNameRetryTimer);
+  myNameRetryTimer = null;
+}
+
+function setAwaitingTurnState(isAwaitingTurn) {
+  const shouldHideUi = isAwaitingTurn && !isHostParticipantName();
+  isAwaitingTurnPopup = isAwaitingTurn;
+
+  document.body.classList.toggle("awaiting-turn", shouldHideUi);
+  syncSettingsControlsVisibility();
+
+  if (isAwaitingTurnPopup && document.body.classList.contains("tutorial-playing")) {
+    stopTutorial();
+  }
+
+  if (shouldHideUi) {
+    tracking = false;
+    ensureVideoBackdrop(VDO_AWAITING_TURN_URL);
+    labelGroup.style.visibility = "hidden";
+    exitLabelOverlay.style.visibility = "hidden";
+    return;
+  }
+
+  ensureVideoBackdrop(VDO_BACKDROP_URL);
+  if (isPhone && playerNum !== '') {
+    startPhoneTrackingImmediately();
+  }
+}
+
+function teardownVideoBackdrop() {
+  if (!vdoBackdrop) {
+    return;
+  }
+
+  if (vdoBackdrop.src !== "about:blank") {
+    vdoBackdrop.src = "about:blank";
+  }
+}
+
+function ensureVideoBackdrop(url = VDO_BACKDROP_URL) {
+  if (!vdoBackdrop) {
+    return;
+  }
+
+  const currentBackdropUrl = vdoBackdrop.getAttribute("src") || "";
+  if (currentBackdropUrl !== url) {
+    vdoBackdrop.src = url;
+  }
+}
+
+  function normalizeParticipantName(name) {
+    return typeof name === "string" ? name.trim().toLowerCase() : "";
+  }
+
+browser.runtime.onMessage.addListener((message) => {
+  if (!message || typeof message !== "object") {
+    return;
+  }
+
+  if (message.action === "viewport_dimensions_updated") {
+    lastLogicalViewport = message;
+    applyPopupViewport(message);
+    return;
+  }
+
+  if (message.action === "player_order_updated") {
+    playerNum = "";
+    lastSentPayload = "";
+    setAwaitingTurnState(true);
+    ensurePlayerNumber();
+    return;
+  }
+
+  if (message.action === "players_paused") {
+    teardownVideoBackdrop();
+    browser.browserAction.closePopup();
+  }
+});
+
+async function requestPlayerNumberFromBackground() {
+  const normalizedMyName = normalizeParticipantName(myName);
+  if (!normalizedMyName) {
+    return false;
+  }
+
+  try {
+    const response = await browser.runtime.sendMessage({
+      action: "request_player_number",
+      name: myName
+    });
+
+    if (!response || !response.playerNumber) {
+      setAwaitingTurnState(true);
+      return false;
+    }
+
+    playerNum = String(response.playerNumber);
+    setAwaitingTurnState(false);
+
+    if (isPhone) {
+      startPhoneTrackingImmediately();
+    } else if (!tracking) {
+      startTutorial();
+    }
+
+    return true;
+  } catch (err) {
+    console.error("Failed to fetch player number:", err);
+    setAwaitingTurnState(true);
+    return false;
+  }
+}
+
+function stopPlayerNumberRetry() {
+  if (!playerNumberRetryTimer) {
+    return;
+  }
+
+  clearInterval(playerNumberRetryTimer);
+  playerNumberRetryTimer = null;
+}
+
+function ensurePlayerNumber() {
+  requestPlayerNumberFromBackground().then((didResolve) => {
+    if (didResolve) {
+      stopPlayerNumberRetry();
+    }
+  });
+
+  if (playerNumberRetryTimer) {
+    return;
+  }
+
+  playerNumberRetryTimer = setInterval(async () => {
+    const didResolve = await requestPlayerNumberFromBackground();
+    if (didResolve) {
+      stopPlayerNumberRetry();
+    }
+  }, 1000);
+}
+
+function isHostParticipantName(name = myName) {
+  return typeof name === "string" && name.trim().toLowerCase() === "anthony at jett foundation";
+}
+
+async function exitSessionWindow() {
+  await browser.runtime.sendMessage({ action: "end_session" }).catch((err) => {
+    console.error("Failed to request Google redirect:", err);
+  });
+
+  browser.browserAction.closePopup();
+}
+
+async function handleClosePopupAction() {
+  if (document.pointerLockElement && !isPhone) {
+    document.exitPointerLock();
+  }
+
+  teardownVideoBackdrop();
+
+  if (!isHostParticipantName()) {
+    await exitSessionWindow();
+    return;
+  }
+
+  browser.browserAction.closePopup();
+}
+
+function syncCloseButtonVisibility() {
+  closePopupButton.style.display = isHostParticipantName() ? "block" : "none";
+  closePopupButton.textContent = "Close";
+  modeOverrideControl.style.display = isHostParticipantName() ? "flex" : "none";
+}
+
+suppressTouchFocus(startButton);
+suppressTouchFocus(settingsButton);
+suppressTouchFocus(dragButton);
+suppressTouchFocus(closePopupButton);
+syncCloseButtonVisibility();
+setAwaitingTurnState(true);
+
+const dismissPhoneTutorialOnFirstInput = (event) => {
+  if (!isPhone || phoneTutorialDismissed) {
+    return;
+  }
+
+  if (tutorialButton.contains(event.target)) {
+    return;
+  }
+
+  phoneTutorialDismissed = true;
+  tutorialSingleRun = false;
+  if (document.body.classList.contains("tutorial-playing")) {
+    stopTutorial();
+  }
+  syncSettingsControlsVisibility();
+};
+
+document.addEventListener("pointerdown", (event) => {
+  dismissPhoneTutorialOnFirstInput(event);
+}, { capture: true, passive: true });
+
+document.addEventListener("mousedown", (event) => {
+  dismissPhoneTutorialOnFirstInput(event);
+}, { capture: true, passive: true });
+
+if (isPhone) {
+  document.addEventListener("touchstart", blurActiveElement, { passive: true });
+  document.documentElement.style.touchAction = "none";
+  document.body.style.touchAction = "none";
+
+  closePopupButton.addEventListener("touchend", async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    blurActiveElement();
+    await handleClosePopupAction();
+  }, { passive: false });
+
+  const suppressPhoneGesture = (event) => {
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+    blurActiveElement();
+  };
+
+  const suppressPhoneFocus = (event) => {
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+
+    if (event.target instanceof HTMLElement) {
+      event.target.blur();
+    }
+
+    blurActiveElement();
+  };
+
+  document.addEventListener("touchmove", suppressPhoneGesture, { passive: false, capture: true });
+  document.addEventListener("touchend", suppressPhoneGesture, { passive: false, capture: true });
+  document.addEventListener("touchcancel", suppressPhoneGesture, { passive: false, capture: true });
+  document.addEventListener("click", suppressPhoneFocus, { passive: false, capture: true });
+  document.addEventListener("focusin", suppressPhoneFocus, { passive: false, capture: true });
+}
+
+    if (window.isOverjoyedDeadzoneEnabled("lowerDZ")) {
+      lowerDZ.classList.add("permaHighlight");
+    }
+
+async function getMyName() {
+    try {
+        const participants = await browser.webfuseSession.getParticipants();
+        const me = participants.find(p => p.self === true);
+        const resolvedName = me && typeof me.name === "string" ? me.name.trim() : "";
+
+        if (!resolvedName) {
+          return false;
+        }
+
+        myName = resolvedName;
+        ensurePlayerNumber();
+        console.log("Current participant name:", myName);
+        syncCloseButtonVisibility();
+        stopMyNameRetry();
+        return true;
+    } catch (err) {
+        console.error("Failed to get participants:", err);
+        return false;
+    }
+}
+
+function ensureMyName() {
+  getMyName().then((didResolve) => {
+    if (didResolve || myNameRetryTimer) {
+      return;
+    }
+
+    myNameRetryTimer = setInterval(async () => {
+      const didResolveOnRetry = await getMyName();
+      if (didResolveOnRetry) {
+        stopMyNameRetry();
+      }
+    }, 2000);
+  });
+}
+
+ensureMyName();
+
+function actionText() {
+  return `seq:${seq} left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
+}
+
+function getNormalizedCoords() {
+  return {
+    x: Math.round((squareX / gamepad.clientWidth) * SVG_VIEWBOX_SIZE),
+    y: Math.round((squareY / gamepad.clientHeight) * SVG_VIEWBOX_SIZE)
+  };
+}
+
+function buildPayload() {
+  const { x, y } = getNormalizedCoords();
+  return `${playerNum}|Overjoyed - X: ${x.toString().padStart(3,'0')}, Y: ${y.toString().padStart(3,'0')}, Action: ${actionText()}`;
+}
+
+function resetHoldProgress() {
+  const holdFillBlue = document.getElementById("holdFillBlue");
+  const holdFillBlack = document.getElementById("holdFillBlack");
+  if (holdFillBlue) {
+    holdFillBlue.setAttribute("offset", "0%");
+  }
+  if (holdFillBlack) {
+    holdFillBlack.setAttribute("offset", "0%");
+  }
+}
+
+function startHoldProgress() {
+  const holdFillBlue = document.getElementById("holdFillBlue");
+  const holdFillBlack = document.getElementById("holdFillBlack");
+  if (!holdFillBlue || !holdFillBlack) {
+    return;
+  }
+  holdFillBlue.setAttribute("offset", "0%");
+  holdFillBlack.setAttribute("offset", "0%");
+
+  const startedAt = performance.now();
+
+  function animate(now) {
+    const progress = Math.min((now - startedAt) / 2000, 1);
+    const offset = `${progress * 100}%`;
+    holdFillBlue.setAttribute("offset", offset);
+    holdFillBlack.setAttribute("offset", offset);
+
+    if (progress < 1 && (((leftDown || rightDown) && isExitHoldZone()) || exitLabelHoldActive)) {
+      requestAnimationFrame(animate);
+    }
+  }
+
+  requestAnimationFrame(animate);
+}
+
+function clearHoldTimer() {
+  if (holdTimer) {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  }
+
+  resetHoldProgress();
+}
+
+function updateExitLabelHighlight() {
+  const exitLabelRect = document.querySelector("#exitLabelGroup .exitLabelBox");
+  if (!exitLabelRect) {
+    return;
+  }
+
+  const shouldHighlight = isExitHoldZone() || exitLabelHoverActive || exitLabelHoldActive;
+  exitLabelRect.classList.toggle("isActive", shouldHighlight);
+}
+
+function exitOverjoyed() {
+  labelGroup.style.visibility = "hidden";
+  exitLabelOverlay.style.visibility = "hidden";
+  leftDown = false;
+  rightDown = false;
+  exitLabelHoverActive = false;
+  exitLabelHoldActive = false;
+  clearHoldTimer();
+  sendState(true);
+
+  if (document.pointerLockElement && !isPhone) {
+    document.exitPointerLock();
+  }
+
+  setOverlayButtonsVisible(true);
+  tracking = false;
+
+  resetCursorToStartZone();
+  updateSquare();
+  checkZones();
+  updateExitLabelHighlight();
+  scheduleTutorialAfterUnlock();
+}
+
+function syncHoldExitState() {
+  if (isPhone) {
+    clearHoldTimer();
+    return;
+  }
+
+  if ((isExitHoldZone() && (leftDown || rightDown)) || exitLabelHoldActive) {
+    if (holdTimer) {
+      return;
+    }
+
+    startHoldProgress();
+    holdTimer = setTimeout(() => {
+      if (((leftDown || rightDown) && isExitHoldZone()) || exitLabelHoldActive) {
+        exitOverjoyed();
+      }
+    }, 2000);
+    return;
+  }
+
+  clearHoldTimer();
+}
+
+function startExitLabelHold(event) {
+  if (!tracking) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+  exitLabelHoldActive = true;
+  updateExitLabelHighlight();
+  syncHoldExitState();
+}
+
+function stopExitLabelHold(event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  exitLabelHoldActive = false;
+  updateExitLabelHighlight();
+  syncHoldExitState();
+}
+
+function startExitLabelHover(event) {
+  if (event) {
+    event.stopPropagation();
+  }
+
+  exitLabelHoverActive = true;
+  updateExitLabelHighlight();
+}
+
+function stopExitLabelHover(event) {
+  if (event) {
+    event.stopPropagation();
+  }
+
+  exitLabelHoverActive = false;
+  updateExitLabelHighlight();
+}
+
+function sendState(force = false) {
+  if (!tracking || playerNum === '') {
+    if (tracking && playerNum === '') {
+      ensurePlayerNumber();
+    }
+    return;
+  }
+
+  const { x, y } = getNormalizedCoords();
+  const nextPayloadBase = `${playerNum}|Overjoyed - X: ${x.toString().padStart(3,'0')}, Y: ${y.toString().padStart(3,'0')}, Action: left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
+  if (!force && nextPayloadBase === lastSentPayload) {
+    return;
+  }
+
+  seq += 1;
+
+  const payload = buildPayload();
+  lastSentPayload = nextPayloadBase;
+
+  browser.webfuseSession.broadcastMessage(payload);
+  browser.runtime.sendMessage(payload);
+}
+
+function setButtonState(button, isDown) {
+  if (button === 0) {
+    leftDown = isDown;
+  } else if (button === 2) {
+    rightDown = isDown;
+  } else {
+    return;
+  }
+
+  if (leftDown || rightDown) {
+    glowOn();
+  } else {
+    glowOff();
+  }
+
+  syncHoldExitState();
+  sendState(true);
+}
+
+function startPhoneTrackingImmediately() {
+  if (!isPhone || tracking || playerNum === '' || isAwaitingTurnPopup) {
+    return;
+  }
+
+  stopTutorial();
+  setSettingsPanelOpen(false);
+  ensureVideoBackdrop();
+
+  tracking = true;
+
+  labelGroup.style.visibility = "visible";
+  exitLabelOverlay.style.visibility = "hidden";
+  if (typeof window.rebuildOverjoyedLabels === "function") {
+    requestAnimationFrame(() => window.rebuildOverjoyedLabels());
+  }
+  exitLabelHoverActive = false;
+  exitLabelHoldActive = false;
+  clearHoldTimer();
+  browser.runtime.sendMessage({ action: "unmute"  });
+
+  sendState(true);
+}
+
+const start = async () => {
+ if (isPhone) {
+   startPhoneTrackingImmediately();
+   return;
+ }
+
+ if (tracking) {
+   sendState(true);
+   return;
+ }
+
+ stopTutorial();
+ setSettingsPanelOpen(false);
+
+ ensureVideoBackdrop();
+ if (!isPhone) {
+   setOverlayButtonsVisible(false);
+ } else {
+   startButton.style.display = "none";
+ }
+tracking = true;
+
+labelGroup.style.visibility = "visible";
+ exitLabelOverlay.style.visibility = isPhone ? "hidden" : "visible";
+ if (typeof window.rebuildOverjoyedLabels === "function") {
+   requestAnimationFrame(() => window.rebuildOverjoyedLabels());
+ }
+ exitLabelHoverActive = false;
+ exitLabelHoldActive = false;
+ clearHoldTimer();
+ browser.runtime.sendMessage({ action: "unmute"  });
+
+if (!isPhone) {
+
+ try {
+   await gamepad.requestPointerLock({ unadjustedMovement: true });
+ } catch (pointerLockError) {
+   gamepad.requestPointerLock();
+ }
+
+}
+
+sendState(true);
+};
+
+if (isPhone) {
+  startButton.addEventListener("touchend", (e) => {
+    e.preventDefault();
+    start();
+  }, { passive: false });
+
+  startButton.addEventListener("pointerup", (e) => {
+    e.preventDefault();
+    start();
+  });
+} else {
+  startButton.addEventListener("click", start);
+}
+
+if (exitHoldTarget) {
+  exitHoldTarget.addEventListener("mouseenter", startExitLabelHover);
+  exitHoldTarget.addEventListener("mouseleave", stopExitLabelHover);
+  exitHoldTarget.addEventListener("mousedown", startExitLabelHold);
+  exitHoldTarget.addEventListener("mouseup", stopExitLabelHold);
+  exitHoldTarget.addEventListener("mouseleave", stopExitLabelHold);
+  exitHoldTarget.addEventListener("touchstart", startExitLabelHold, { passive: false });
+  exitHoldTarget.addEventListener("touchend", stopExitLabelHold, { passive: false });
+  exitHoldTarget.addEventListener("touchcancel", stopExitLabelHold, { passive: false });
+}
+
+
+
+// This handles centering cross-browser
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === gamepad) {
+    // Pointer lock just entered
+    resetCursorToStartZone();
+    updateSquare();
+    checkZones();
+    sendState(true);
+
+  }
+else {
+  setOverlayButtonsVisible(true);
+  scheduleTutorialAfterUnlock();
+}
+});
+
+function glowOn() {
+  square.classList.add("glow");
+}
+
+function glowOff() {
+  square.classList.remove("glow");
+}
+
+  const clampToRadius = (x, y) => {
+    const { x: cx, y: cy } = getPadCenter();
+    const radius = scaleSvgUnits(180);
+    const relX = x - cx;
+    const relY = y - cy;
+    const dist = Math.hypot(relX, relY);
+
+    if (dist <= radius) {
+      return { x, y };
+    }
+
+    const radiusScale = radius / dist;
+    return {
+      x: cx + relX * radiusScale,
+      y: cy + relY * radiusScale
+    };
+  };
+
+  const maybeSnapNorthBridge = (deltaX) => {
+    return false;
+  };
+
+  const maybeSnapNorthOnTouchRelease = () => {
+    if (!isPhone) {
+      return false;
+    }
+
+    const currentZoneId = getZoneIdForPoint(squareX, squareY);
+    const shouldSnapNorthFromNorthwest = currentZoneId === "outer4"
+      && browser.webfuseSession.env.NW === "LEFT"
+      && isZoneEnabled("outer5");
+    const shouldSnapNorthFromNortheast = currentZoneId === "outer6"
+      && browser.webfuseSession.env.NE === "RIGHT"
+      && isZoneEnabled("outer5");
+
+    if (!shouldSnapNorthFromNorthwest && !shouldSnapNorthFromNortheast) {
+      return false;
+    }
+
+    const previousX = squareX;
+    const previousY = squareY;
+    const northCenter = getOuterZoneCenterPoint(5);
+    squareX = northCenter.x;
+    squareY = northCenter.y;
+    finalizeCursorPosition(previousX, previousY);
+    return true;
+  };
+
+  const moveCursorByDelta = (deltaX, deltaY) => {
+    const previousX = squareX;
+    const previousY = squareY;
+
+    if (!isPhone && maybeSnapNorthBridge(deltaX)) {
+      return;
+    }
+
+    const clampedPoint = clampToRadius(squareX + deltaX, squareY + deltaY);
+    moveToAllowedPoint(squareX, squareY, clampedPoint.x, clampedPoint.y);
+    finalizeCursorPosition(previousX, previousY);
+  };
+
+  const moveCursorToPoint = (targetX, targetY) => {
+    const previousX = squareX;
+    const previousY = squareY;
+    const clampedPoint = clampToRadius(targetX, targetY);
+    squareX = clampedPoint.x;
+    squareY = clampedPoint.y;
+    finalizeCursorPosition(previousX, previousY);
+  };
+
+  const finalizeCursorPosition = (previousX = squareX, previousY = squareY) => {
+    constrainToEnabledQuadrants(previousX, previousY);
+    updateSquare();
+    updateTitle();
+    checkZones();
+  };
+
+  const beginTouchCursor = (clientX, clientY) => {
+    lastTouchClientX = clientX;
+    lastTouchClientY = clientY;
+    moveCursorToPoint(squareX, squareY);
+  };
+
+  const updateTouchCursor = (clientX, clientY) => {
+    if (lastTouchClientX == null || lastTouchClientY == null) {
+      beginTouchCursor(clientX, clientY);
+      return;
+    }
+
+    const previousX = squareX;
+    const previousY = squareY;
+    const rect = gamepad.getBoundingClientRect();
+    const scale = getZoomScale(gamepad);
+    const deltaX = (clientX - lastTouchClientX) * scale.x;
+    const deltaY = (clientY - lastTouchClientY) * scale.y;
+
+    lastTouchClientX = clientX;
+    lastTouchClientY = clientY;
+
+    moveCursorByDelta(deltaX, deltaY);
+  };
+
+  const endTouchCursor = () => {
+    lastTouchClientX = null;
+    lastTouchClientY = null;
+  };
+
+  const isPhoneDoubleTap = (event) => {
+    if (!isPhone || event.touches.length !== 1) {
+      lastTapAt = 0;
+      return false;
+    }
+
+    const now = performance.now();
+    const withinDoubleTapWindow = now - lastTapAt <= 300;
+    lastTapAt = now;
+    return withinDoubleTapWindow;
+  };
+
+  const updateSquare = () => {
+    square.style.left = `${squareX - square.offsetWidth/2}px`;
+    square.style.top  = `${squareY - square.offsetHeight/2}px`;
+  }
+
+  const updateTitle = () => {
+    const { x, y } = getNormalizedCoords();
+    title.textContent = `X: ${x.toString().padStart(3,'0')}, Y: ${y.toString().padStart(3,'0')}, ${actionText()}`;
+    sendState();
+  }
+
+if(!isPhone){
+
+      document.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+      });
+
+      document.addEventListener('mousedown', (e) => {
+            glowOn();
+            if (!tracking) return;
+        checkZones();
+        setButtonState(e.button, true);
+        });
+
+    document.addEventListener('mouseup', (e) => {
+            glowOff();
+            if (!tracking) return;
+      setButtonState(e.button, false);
+        });
+
+    }
+
+const setHighlight = (id) => {
+  if (document.body.classList.contains("tutorial-playing")) {
+    return;
+  }
+
+  // Clear normal highlight from previous zone
+  if (lastHighlight) {
+    lastHighlight.classList.remove("highlight");
+  }
+
+  if (lastLabelHighlight) {
+    lastLabelHighlight.classList.remove("isActive");
+  }
+    
+  // Apply temporary highlight to current zone
+  if (id) {
+    const el = document.getElementById(id);
+    const labelEl = document.querySelector(`.svgLabelBox[data-zone-id="${id}"]`);
+
+    if (el) {
+      el.classList.add("highlight");
+      lastHighlight = el;
+    } else {
+      lastHighlight = null;
+    }
+
+    if (labelEl) {
+      labelEl.classList.add("isActive");
+      lastLabelHighlight = labelEl;
+    } else {
+      lastLabelHighlight = null;
+    }
+  } else {
+    lastHighlight = null;
+    lastLabelHighlight = null;
+  }
+};
+
+const getZoneIdForPoint = (x, y) => {
+  const { x: cx, y: cy } = getPadCenter();
+  const innerRadius = scaleSvgUnits(30);
+  const midRadius = scaleSvgUnits(60);
+  const outerRadius = scaleSvgUnits(180);
+  const dx = x - cx;
+  const dy = y - cy;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+
+  if (dist <= innerRadius) return "middleDZ-inner";
+  if (dist <= midRadius) return (dy < 0 ? "upperDZ" : "lowerDZ");
+  if (dist <= outerRadius) {
+    let angle = Math.atan2(dy, dx);
+    if (angle < 0) angle += 2*Math.PI;
+    angle -= Math.PI/8;
+    if (angle < 0) angle += 2*Math.PI;
+    return "outer" + Math.floor(angle / (Math.PI/4));
+  }
+
+  return null;
+};
+
+const isZoneEnabled = (id) => {
+  if (!id) {
+    return false;
+  }
+
+  if (id.startsWith("outer")) {
+    if (typeof window.isOverjoyedOuterQuadrantEnabled !== "function") {
+      return true;
+    }
+
+    return window.isOverjoyedOuterQuadrantEnabled(id);
+  }
+
+  return window.isOverjoyedDeadzoneEnabled(id);
+};
+
+const normalizeAngle = (angle) => {
+  if (angle < 0) {
+    return angle + 2 * Math.PI;
+  }
+
+  if (angle >= 2 * Math.PI) {
+    return angle - 2 * Math.PI;
+  }
+
+  return angle;
+};
+
+const getOuterZoneMidAngle = (zoneIndex) => normalizeAngle((zoneIndex + 1) * (Math.PI / 4));
+
+const getOuterZoneCenterPoint = (zoneIndex) => {
+  const { x: cx, y: cy } = getPadCenter();
+  const centerRadius = scaleSvgUnits((60 + 180) / 2);
+  const angle = getOuterZoneMidAngle(zoneIndex);
+
+  return {
+    x: cx + Math.cos(angle) * centerRadius,
+    y: cy + Math.sin(angle) * centerRadius
+  };
+};
+
+const getUpperDeadzoneCenterPoint = () => {
+  const { x: cx, y: cy } = getPadCenter();
+  const deadzoneRadius = scaleSvgUnits((30 + 60) / 2);
+
+  return {
+    x: cx,
+    y: cy - deadzoneRadius
+  };
+};
+
+const getAngularDistance = (a, b) => {
+  const diff = Math.abs(a - b);
+  return Math.min(diff, (2 * Math.PI) - diff);
+};
+
+const getNearestEnabledCursorPoint = (targetX, targetY) => {
+  const candidatePoints = [];
+
+  if (isZoneEnabled("outer5")) {
+    candidatePoints.push(getOuterZoneCenterPoint(5));
+  }
+
+  if (isZoneEnabled("upperDZ")) {
+    candidatePoints.push(getUpperDeadzoneCenterPoint());
+  }
+
+  for (let zoneIndex = 0; zoneIndex < 8; zoneIndex += 1) {
+    const zoneId = `outer${zoneIndex}`;
+    if (zoneId !== "outer5" && isZoneEnabled(zoneId)) {
+      candidatePoints.push(getOuterZoneCenterPoint(zoneIndex));
+    }
+  }
+
+  if (isZoneEnabled("middleDZ-inner")) {
+    const { x: cx, y: cy } = getPadCenter();
+    candidatePoints.push({ x: cx, y: cy });
+  }
+
+  if (isZoneEnabled("lowerDZ")) {
+    const { x: cx, y: cy } = getPadCenter();
+    const deadzoneRadius = scaleSvgUnits((30 + 60) / 2);
+    candidatePoints.push({ x: cx, y: cy + deadzoneRadius });
+  }
+
+  if (!candidatePoints.length) {
+    return { x: targetX, y: targetY };
+  }
+
+  return candidatePoints.reduce((closestPoint, candidatePoint) => {
+    const closestDistance = Math.hypot(closestPoint.x - targetX, closestPoint.y - targetY);
+    const candidateDistance = Math.hypot(candidatePoint.x - targetX, candidatePoint.y - targetY);
+    return candidateDistance < closestDistance ? candidatePoint : closestPoint;
+  });
+};
+
+const resetCursorToStartZone = () => {
+  const defaultAnchor = getDefaultStartAnchor();
+  const preferredAnchor = isPointInAllowedShape(defaultAnchor.x, defaultAnchor.y)
+    ? defaultAnchor
+    : getNorthStartAnchor();
+  const resolvedAnchor = isPointInAllowedShape(preferredAnchor.x, preferredAnchor.y)
+    ? preferredAnchor
+    : getNearestEnabledCursorPoint(preferredAnchor.x, preferredAnchor.y);
+
+  squareX = resolvedAnchor.x;
+  squareY = resolvedAnchor.y;
+};
+
+const isPointInAllowedShape = (x, y) => {
+  const zoneIdAtPoint = getZoneIdForPoint(x, y);
+  if (!zoneIdAtPoint) {
+    return false;
+  }
+
+  return isZoneEnabled(zoneIdAtPoint);
+};
+
+const moveToAllowedPoint = (startX, startY, targetX, targetY) => {
+  const dx = targetX - startX;
+  const dy = targetY - startY;
+  const distance = Math.hypot(dx, dy);
+
+  if (!distance) {
+    if (isPointInAllowedShape(targetX, targetY)) {
+      squareX = targetX;
+      squareY = targetY;
+      return;
+    }
+
+    squareX = startX;
+    squareY = startY;
+    return;
+  }
+
+  const steps = Math.max(1, Math.ceil(distance / 4));
+  let lastValidX = startX;
+  let lastValidY = startY;
+
+  for (let step = 1; step <= steps; step++) {
+    const progress = step / steps;
+    const candidateX = startX + dx * progress;
+    const candidateY = startY + dy * progress;
+
+    if (isPointInAllowedShape(candidateX, candidateY)) {
+      lastValidX = candidateX;
+      lastValidY = candidateY;
+      continue;
+    }
+
+    break;
+  }
+
+  squareX = lastValidX;
+  squareY = lastValidY;
+};
+
+const constrainToEnabledQuadrants = (previousX = squareX, previousY = squareY) => {
+  if (isPointInAllowedShape(squareX, squareY)) {
+    return;
+  }
+
+  moveToAllowedPoint(previousX, previousY, squareX, squareY);
+
+  if (isPointInAllowedShape(squareX, squareY)) {
+    return;
+  }
+
+  squareX = previousX;
+  squareY = previousY;
+
+  if (isPointInAllowedShape(squareX, squareY)) {
+    return;
+  }
+
+  resetCursorToStartZone();
+};
+
+  const checkZones = () => {
+    const candidateZoneId = getZoneIdForPoint(squareX, squareY);
+    zoneId = isZoneEnabled(candidateZoneId) ? candidateZoneId : null;
+    setHighlight(zoneId);
+    updateExitLabelHighlight();
+    syncHoldExitState();
+  }
+
+    // ---------------- Pointer Lock ----------------
+    if (!isPhone) {
+
+document.addEventListener("mousemove", (e) => {
+    if (document.pointerLockElement === gamepad) {
+
+        const scale = getZoomScale(gamepad);
+  let dx = e.movementX * scale.x * pointerLockSensitivity;
+  let dy = e.movementY * scale.y * pointerLockSensitivity;
+
+    moveCursorByDelta(dx, dy);
+    } else {
+        const rect = gamepad.getBoundingClientRect();
+
+        const scale = getZoomScale(gamepad);
+const nextX = (e.clientX - rect.left) * scale.x;
+const nextY = (e.clientY - rect.top)  * scale.y;
+
+      moveCursorToPoint(nextX, nextY);
+      return;
+    }
+
+});
+}
+
+  // ---------------- Touch support ----------------
+if (isPhone) {
+  document.addEventListener('touchstart', (e) => {
+    if (dragEnabled) return;
+    glowOn();
+    if (!tracking) return;
+    isDragging = true;
+    rightDown = false;
+    const touch = e.touches[0];
+    if (touch) {
+      beginTouchCursor(touch.clientX, touch.clientY);
+    }
+    checkZones();
+
+    if (isPhoneDoubleTap(e)) {
+      doubleTapActive = true;
+      setButtonState(0, true);
+    }
+
+    e.preventDefault();
+  }, {passive:false});
+  document.addEventListener('touchend', (e) => {
+    if (dragEnabled) return;
+    glowOff();
+    isDragging = false;
+    rightDown = false;
+
+    if (doubleTapActive) {
+      setButtonState(0, false);
+      doubleTapActive = false;
+    }
+
+    if (e.touches.length === 0) {
+      maybeSnapNorthOnTouchRelease();
+    }
+
+    endTouchCursor();
+    e.preventDefault();
+  }, {passive:false});
+  document.addEventListener('touchcancel', (e) => {
+    if (dragEnabled) return;
+    glowOff();
+    isDragging = false;
+    rightDown = false;
+
+    if (doubleTapActive) {
+      setButtonState(0, false);
+      doubleTapActive = false;
+    }
+
+    if (e.touches.length === 0) {
+      maybeSnapNorthOnTouchRelease();
+    }
+
+    endTouchCursor();
+    e.preventDefault();
+  }, {passive:false});
+  document.addEventListener('touchmove', (e) => {
+    if (dragEnabled || !isDragging || !tracking) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+
+    updateTouchCursor(touch.clientX, touch.clientY);
+    e.preventDefault();
+  }, {passive:false});
+}
+
+  window.addEventListener('blur', () => {
+    leftDown = false;
+    rightDown = false;
+    exitLabelHoverActive = false;
+    exitLabelHoldActive = false;
+    glowOff();
+    clearHoldTimer();
+    updateExitLabelHighlight();
+    sendState(true);
+  });
+
+  window.addEventListener('resize', () => {
+    resetCursorToStartZone();
+    updateSquare();
+    checkZones();
+    updateExitLabelHighlight();
+    sendState(true);
+  });
+
+  resetCursorToStartZone();
+  updateSquare();
+  updateExitLabelHighlight();
+  updateTitle();
+
+  // ---- Tutorial animation (desktop pre-start) ----
+  let tutorialAnimFrame = null;
+  let tutorialStartTime = null;
+  let tutorialHighlightId = null;
+  let tutorialResumeTimer = null;
+  const DESKTOP_TUTORIAL_CYCLE = 10400;
+  const PHONE_TUTORIAL_CYCLE = 9400;
+  const TUTORIAL_LOOP_PAUSE_MS = 5000;
+  const TUTORIAL_SLOWDOWN = 1.5;
+  const TUTORIAL_RESUME_DELAY_MS = 3000;
+  const tutorialOverlayEl = document.getElementById("tutorialOverlay");
+  const tutorialUnderlayEl = document.getElementById("tutorialUnderlay");
+  const tutorialCursorEl = document.getElementById("tutorialCursor");
+  const tutorialBurstEl = document.getElementById("tutorialClickBurst");
+  const tutorialFingerPrimaryEl = document.getElementById("tutorialFingerPrimary");
+  const tutorialFingerSecondaryEl = document.getElementById("tutorialFingerSecondary");
+  const tutorialTapRippleEl = document.getElementById("tutorialTapRipple");
+  const tutorialStatusEl = document.getElementById("tutorialStatus");
+
+  function clearTutorialResumeTimer() {
+    if (!tutorialResumeTimer) {
+      return;
+    }
+
+    clearTimeout(tutorialResumeTimer);
+    tutorialResumeTimer = null;
+  }
+
+  function scheduleTutorialAfterUnlock() {
+    clearTutorialResumeTimer();
+
+    if (isPhone || tracking || !playerNum || document.pointerLockElement === gamepad) {
+      return;
+    }
+
+    tutorialResumeTimer = setTimeout(() => {
+      if (!isPhone && !tracking && playerNum && document.pointerLockElement !== gamepad) {
+        startTutorial();
+      }
+    }, TUTORIAL_RESUME_DELAY_MS);
+  }
+
+  function setTutorialZoneHighlight(id) {
+    if (tutorialHighlightId === id) return;
+    if (tutorialHighlightId) {
+      const prevZone = document.getElementById(tutorialHighlightId);
+      if (prevZone) prevZone.classList.remove("highlight");
+      const prevLabel = document.querySelector(`.svgLabelBox[data-zone-id="${tutorialHighlightId}"]`);
+      if (prevLabel) prevLabel.classList.remove("isActive");
+    }
+    tutorialHighlightId = id;
+    if (id) {
+      const zone = document.getElementById(id);
+      if (zone) zone.classList.add("highlight");
+      const label = document.querySelector(`.svgLabelBox[data-zone-id="${id}"]`);
+      if (label) label.classList.add("isActive");
+    }
+  }
+
+  function setTutorialExitLabelVisibility(isVisible) {
+    const exitLabelElement = document.querySelector("#exitLabelGroup .exitHoldTarget");
+    if (!exitLabelElement) {
+      return;
+    }
+
+    exitLabelElement.style.visibility = (isVisible && !isPhone) ? "visible" : "hidden";
+  }
+
+  function tickTutorial(timestamp) {
+    if (tracking) { stopTutorial(); return; }
+    if (tutorialStartTime === null) tutorialStartTime = timestamp;
+    const activeTutorialCycle = isPhone ? PHONE_TUTORIAL_CYCLE : DESKTOP_TUTORIAL_CYCLE;
+    const activeTotalLoop = activeTutorialCycle + TUTORIAL_LOOP_PAUSE_MS;
+    const t = ((timestamp - tutorialStartTime) / TUTORIAL_SLOWDOWN) % activeTotalLoop;
+
+    if (t >= activeTutorialCycle) {
+      if (tutorialSingleRun) {
+        tutorialSingleRun = false;
+        stopTutorial();
+        syncSettingsControlsVisibility();
+        return;
+      }
+
+      setTutorialZoneHighlight(null);
+      setTutorialExitLabelVisibility(false);
+      tutorialOverlayEl.classList.add("hidden");
+      tutorialUnderlayEl.classList.add("hidden");
+
+      const hfBlue = document.getElementById("holdFillBlue");
+      const hfBlack = document.getElementById("holdFillBlack");
+      if (hfBlue) hfBlue.setAttribute("offset", "0%");
+      if (hfBlack) hfBlack.setAttribute("offset", "0%");
+
+      tutorialAnimFrame = requestAnimationFrame(tickTutorial);
+      return;
+    }
+
+    tutorialOverlayEl.classList.remove("hidden");
+  tutorialUnderlayEl.classList.remove("hidden");
+    const lerp = (a, b, p) => a + (b - a) * p;
+    const L = getOuterZoneCenterPoint(4);
+    const N = getOuterZoneCenterPoint(5);
+    const R = getOuterZoneCenterPoint(6);
+
+    let cx = N.x, cy = N.y, scale = 1;
+    let burstOpacity = 0, burstScale = 0.25;
+    let clicking = false, holdPct = 0;
+    let activeLabel = null;
+    let status = "Go Straight";
+    let primaryFingerX = 0;
+    let primaryFingerY = 0;
+    let primaryFingerScale = 1;
+    let primaryFingerOpacity = 0;
+    let secondaryFingerX = 0;
+    let secondaryFingerY = 0;
+    let secondaryFingerScale = 1;
+    let secondaryFingerOpacity = 0;
+    let rippleX = 0;
+    let rippleY = 0;
+    let rippleScale = 0.25;
+    let rippleOpacity = 0;
+
+    if (!isPhone) {
+      if (t < 1400) {
+        const p = t / 1400;
+        cx = lerp(N.x, L.x, p); cy = lerp(N.y, L.y, p);
+        activeLabel = p >= 0.72 ? "outer4" : null;
+        status = "Move mouse left \u2192 Turn Left";
+      } else if (t < 2600) {
+        const p = (t - 1400) / 1200;
+        cx = lerp(L.x, N.x, p); cy = lerp(L.y, N.y, p);
+        activeLabel = p < 0.72 ? "outer4" : null;
+        status = "Return to center \u2192 Go Straight";
+      } else if (t < 4000) {
+        const p = (t - 2600) / 1400;
+        cx = lerp(N.x, R.x, p); cy = lerp(N.y, R.y, p);
+        activeLabel = p >= 0.72 ? "outer6" : null;
+        status = "Move mouse right \u2192 Turn Right";
+      } else if (t < 5200) {
+        const p = (t - 4000) / 1200;
+        cx = lerp(R.x, N.x, p); cy = lerp(R.y, N.y, p);
+        activeLabel = p < 0.72 ? "outer6" : null;
+        status = "Return to center \u2192 Go Straight";
+      } else if (t < 5900) {
+        const p = (t - 5200) / 700;
+        cx = N.x; cy = N.y; activeLabel = "outer5";
+        status = "Click \u2192 Use Item";
+        scale = 1.08; clicking = true;
+        burstOpacity = Math.max(0, 1 - p);
+        burstScale = lerp(0.4, 1.15, p);
+      } else if (t < 7000) {
+        cx = N.x; cy = N.y;
+        status = "Click \u2192 Use Item";
+      } else if (t < 8200) {
+        const p = (t - 7000) / 1200;
+        cx = N.x; cy = N.y;
+        activeLabel = getDesktopExitHoldZoneId();
+        status = "Hold click in center \u2192 Unlock Mouse";
+        scale = 1.05; clicking = true;
+        burstOpacity = 0.35 + p * 0.25; burstScale = 0.7 + p * 0.2;
+        holdPct = p * 100;
+      } else {
+        cx = N.x; cy = N.y;
+        status = "Press \u2018Click Here To Play\u2019 to start!";
+      }
+    } else {
+      const sceneWidth = gamepad.clientWidth;
+      const sceneHeight = gamepad.clientHeight;
+      const holdLabelY = sceneHeight * ((350 + 45) / 600);
+      const primaryHome = { x: sceneWidth * 0.76, y: holdLabelY + sceneHeight * 0.08 };
+      const primaryTurn = { x: sceneWidth * 0.62, y: holdLabelY + sceneHeight * 0.14 };
+      const primaryRight = { x: sceneWidth * 0.72, y: holdLabelY + sceneHeight * 0.16 };
+      const primaryNorth = { x: sceneWidth * 0.6, y: holdLabelY + sceneHeight * 0.10 };
+      const secondaryTap = { x: sceneWidth * 0.82, y: holdLabelY + sceneHeight * 0.12 };
+
+      primaryFingerX = primaryHome.x;
+      primaryFingerY = primaryHome.y;
+      secondaryFingerX = secondaryTap.x;
+      secondaryFingerY = secondaryTap.y;
+      rippleX = secondaryTap.x;
+      rippleY = secondaryTap.y;
+
+      if (t < 5000) {
+        const p = t / 5000;
+        status = "Move one finger left or right to steer";
+        scale = 1.04;
+        primaryFingerOpacity = 1;
+        primaryFingerScale = p > 0.12 ? 1.06 : 1;
+
+        if (p < 0.45) {
+          const lp = p / 0.45;
+          cx = lerp(N.x, L.x, lp);
+          cy = lerp(N.y, L.y, lp);
+          activeLabel = lp >= 0.66 ? "outer4" : "outer5";
+          primaryFingerX = lerp(primaryHome.x, primaryTurn.x, lp);
+          primaryFingerY = lerp(primaryHome.y, primaryTurn.y, lp);
+        } else {
+          const rp = (p - 0.45) / 0.55;
+          cx = lerp(L.x, R.x, rp);
+          cy = lerp(L.y, R.y, rp);
+          activeLabel = rp < 0.5 ? "outer4" : "outer6";
+          primaryFingerX = lerp(primaryTurn.x, primaryRight.x, rp);
+          primaryFingerY = lerp(primaryTurn.y, primaryRight.y, rp);
+        }
+      } else if (t < 6400) {
+        const lt = t - 5000;
+        const steer = Math.min(lt / 1400, 1);
+        const blend = 0.5 - 0.5 * Math.cos(steer * Math.PI * 2);
+        const midRightX = lerp(R.x, N.x, 0.38);
+        const midRightY = lerp(R.y, N.y, 0.38);
+
+        cx = lerp(R.x, midRightX, blend);
+        cy = lerp(R.y, midRightY, blend);
+        activeLabel = "outer6";
+        status = "Double tap with another finger to use item";
+        scale = 1.05;
+        primaryFingerOpacity = 1;
+        primaryFingerScale = 1.06;
+        primaryFingerX = lerp(primaryRight.x, primaryTurn.x, blend * 0.72);
+        primaryFingerY = lerp(primaryRight.y, primaryTurn.y, blend * 0.72);
+        secondaryFingerOpacity = lt > 120 ? 1 : 0;
+
+        const firstTap = lt >= 180 && lt <= 480;
+        const secondTap = lt >= 700 && lt <= 1000;
+        if (firstTap || secondTap) {
+          const tapProgress = firstTap ? (lt - 180) / 300 : (lt - 700) / 300;
+          burstScale = lerp(0.35, 1.05, tapProgress);
+          burstOpacity = Math.max(0, 1 - tapProgress);
+          clicking = true;
+          secondaryFingerScale = 1.12;
+          rippleScale = lerp(0.35, 1.05, tapProgress);
+          rippleOpacity = Math.max(0, 1 - tapProgress);
+        }
+      } else if (t < 7600) {
+        const lt = t - 6400;
+        const holdNorth = lt >= 140;
+        cx = holdNorth ? N.x : R.x;
+        cy = holdNorth ? N.y : R.y;
+        activeLabel = holdNorth ? "outer5" : "outer6";
+        status = "Lift all fingers to stop turning";
+      } else {
+        const p = (t - 7600) / 1800;
+        const rp = Math.min(p / 0.82, 1);
+        cx = lerp(R.x, N.x, rp);
+        cy = lerp(R.y, N.y, rp);
+        activeLabel = rp < 0.45 ? "outer6" : "outer5";
+        status = "Or drag back to center manually";
+        scale = 1.04;
+        primaryFingerOpacity = 1;
+        primaryFingerScale = 1.06;
+        primaryFingerX = lerp(primaryRight.x, primaryNorth.x, rp);
+        primaryFingerY = lerp(primaryRight.y, primaryNorth.y, rp);
+      }
+    }
+
+    const shouldShowExitLabelForStep = !isPhone && t >= 7000 && t < 8200;
+    setTutorialExitLabelVisibility(shouldShowExitLabelForStep);
+
+    const hfBlue = document.getElementById("holdFillBlue");
+    const hfBlack = document.getElementById("holdFillBlack");
+    if (hfBlue) hfBlue.setAttribute("offset", holdPct + "%");
+    if (hfBlack) hfBlack.setAttribute("offset", holdPct + "%");
+
+    setTutorialZoneHighlight(activeLabel);
+    tutorialCursorEl.style.left = cx + "px";
+    tutorialCursorEl.style.top = cy + "px";
+    tutorialCursorEl.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    tutorialCursorEl.classList.toggle("clicking", clicking);
+    tutorialBurstEl.style.left = cx + "px";
+    tutorialBurstEl.style.top = cy + "px";
+    tutorialBurstEl.style.opacity = String(burstOpacity);
+    tutorialBurstEl.style.borderColor = `rgba(255,255,255,${burstOpacity})`;
+    tutorialBurstEl.style.transform = `translate(-50%, -50%) scale(${burstScale})`;
+    tutorialFingerPrimaryEl.style.left = `${primaryFingerX}px`;
+    tutorialFingerPrimaryEl.style.top = `${primaryFingerY}px`;
+    tutorialFingerPrimaryEl.style.opacity = String(primaryFingerOpacity);
+    tutorialFingerPrimaryEl.style.transform = `translate(-50%, -50%) scale(${primaryFingerScale})`;
+    tutorialFingerSecondaryEl.style.left = `${secondaryFingerX}px`;
+    tutorialFingerSecondaryEl.style.top = `${secondaryFingerY}px`;
+    tutorialFingerSecondaryEl.style.opacity = String(secondaryFingerOpacity);
+    tutorialFingerSecondaryEl.style.transform = `translate(-50%, -50%) scale(${secondaryFingerScale})`;
+    tutorialTapRippleEl.style.left = `${rippleX}px`;
+    tutorialTapRippleEl.style.top = `${rippleY}px`;
+    tutorialTapRippleEl.style.opacity = String(rippleOpacity);
+    tutorialTapRippleEl.style.borderColor = `rgba(255,255,255,${rippleOpacity})`;
+    tutorialTapRippleEl.style.transform = `translate(-50%, -50%) scale(${rippleScale})`;
+    if (tutorialStatusEl) tutorialStatusEl.textContent = status;
+
+    tutorialAnimFrame = requestAnimationFrame(tickTutorial);
+  }
+
+  function startTutorial(force = false) {
+    if (tracking || !playerNum || isAwaitingTurnPopup) return;
+    if (isPhone && phoneTutorialDismissed && !force) return;
+    clearTutorialResumeTimer();
+    setHighlight(null);
+    labelGroup.style.visibility = "visible";
+    exitLabelOverlay.style.visibility = isPhone ? "hidden" : "visible";
+    if (typeof window.rebuildOverjoyedLabels === "function") {
+      requestAnimationFrame(() => window.rebuildOverjoyedLabels());
+    }
+    document.body.classList.add("tutorial-playing");
+    syncSettingsControlsVisibility();
+    setTutorialExitLabelVisibility(false);
+    tutorialOverlayEl.classList.remove("hidden");
+    tutorialUnderlayEl.classList.remove("hidden");
+    tutorialStartTime = null;
+    if (tutorialAnimFrame) cancelAnimationFrame(tutorialAnimFrame);
+    tutorialAnimFrame = requestAnimationFrame(tickTutorial);
+  }
+
+  function stopTutorial() {
+    if (tutorialAnimFrame) {
+      cancelAnimationFrame(tutorialAnimFrame);
+      tutorialAnimFrame = null;
+    }
+    tutorialSingleRun = false;
+    clearTutorialResumeTimer();
+    setTutorialZoneHighlight(null);
+    setTutorialExitLabelVisibility(true);
+    document.body.classList.remove("tutorial-playing");
+    syncSettingsControlsVisibility();
+    tutorialUnderlayEl.classList.add("hidden");
+    if (tutorialOverlayEl) tutorialOverlayEl.classList.add("hidden");
+  }
+};
+
+</script>
+
+</body>
+</html>

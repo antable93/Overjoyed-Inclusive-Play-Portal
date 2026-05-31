@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no">
+
+<title>Overjoyed Inclusive Play Portal</title>
+
+<style>
+body {
+  font-family: sans-serif;
+  background: #111;
+  color: #eee;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+}
+
+html{overflow:hidden;}
+
+#videoContainer {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding-top: 20px;
+}
+
+button {
+  padding: 12px 24px;
+  background: #333;
+  color: #fff;
+  border: 1px solid #555;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 16px;
+}
+button:hover { background: #444; }
+
+#controlsRow {
+  display: flex;
+  gap: 20px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+#participantWidget {
+  background: #000;
+  color: #fff;
+  padding: 12px 18px;
+  border: 1px solid #333;
+  border-radius: 8px;
+  font-family: monospace;
+  width: min(92vw, 640px);
+
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: max-height 0.35s ease, opacity 0.3s ease;
+}
+
+#participantWidget.open {
+  max-height: 800px;
+  opacity: 1;
+}
+
+#participantWidget h1 {
+  font-size: 1.1em;
+  margin-bottom: 4px;
+}
+
+#participantWidget h3 {
+  font-size: 0.85em;
+  margin: 6px 0;
+  font-weight: normal;
+}
+
+#selectorGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.panelTitle {
+  margin: 0 0 8px;
+  font-size: 0.9em;
+  color: #9ed8e6;
+}
+
+#participantWidget select {
+  width: 100%;
+  height: 180px;
+  max-height: 180px;
+  min-height: 180px;
+  padding: 0.4rem;
+  background: #111;
+  color: #fff;
+  border: 1px solid #333;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+#orderList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-height: 180px;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid #333;
+  background: #111;
+  border-radius: 6px;
+}
+
+#orderList li {
+  padding: 10px 12px;
+  border-bottom: 1px solid #222;
+  cursor: pointer;
+}
+
+#orderList li:last-child {
+  border-bottom: 0;
+}
+
+#orderList li.selected {
+  background: rgba(0, 167, 209, 0.25);
+  outline: 1px solid #00a7d1;
+}
+
+#emptyOrderState {
+  color: #888;
+  padding: 10px 12px;
+}
+
+.orderButtons {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+
+.secondaryButton {
+  padding: 10px 14px;
+  min-width: 100px;
+}
+
+#forceHostRow {
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+#playerOrder {
+  margin: 8px 0 12px;
+  font-size: 13px;
+  color: #ccc;
+}
+
+#participantWidget button {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.pause {
+  background: #611;
+  border-color: #933;
+}
+.pause:hover {
+  background: #822;
+}
+
+#endSessionButton {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 10000;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: bold;
+  color: white;
+  background: #a33;
+  border: 2px solid #f55;
+  border-radius: 8px;
+  cursor: pointer;
+}
+#endSessionButton:hover {
+  background: #c55;
+}
+
+#openPopupButton {
+  position: fixed;
+  top: 58px;
+  right: 12px;
+  z-index: 10000;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+    #livePlayerOrder {
+        position: fixed;
+        top: 400px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(90vw, 900px);
+        margin-top: 0;
+        font-size: 32px;
+        font-weight: bold;
+        text-align: center;
+        line-height: 1.4;
+        color: #fff;
+        z-index: 10;
+    }
+
+@media (max-width: 760px) {
+  #selectorGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .orderButtons {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+body.non-host-newtab > * {
+  display: none !important;
+}
+
+</style>
+</head>
+
+<body>
+
+<button id="endSessionButton">End Session</button>
+<button id="openPopupButton">Open Popup</button>
+
+<div id="videoContainer">
+
+    <!-- PARTICIPANT WIDGET -->
+    <div id="participantWidget" class="open">
+        <h1>Select Players</h1>
+        <h3>Order is preserved (max 4)</h3>
+
+      <div id="selectorGrid">
+        <div class="stack">
+          <p class="panelTitle">Available Participants</p>
+          <select id="participantDropdown" size="8"></select>
+        </div>
+
+        <div class="orderButtons">
+          <button id="addParticipantButton" class="secondaryButton">Add</button>
+          <button id="removeParticipantButton" class="secondaryButton">Remove</button>
+          <button id="moveUpButton" class="secondaryButton">Move Up</button>
+          <button id="moveDownButton" class="secondaryButton">Move Down</button>
+        </div>
+
+        <div class="stack">
+          <p class="panelTitle">Player Order</p>
+          <ul id="orderList">
+            <li id="emptyOrderState">No players selected</li>
+          </ul>
+        </div>
+      </div>
+
+        <div id="forceHostRow">
+            <label>
+                <input type="checkbox" id="forceHost">
+                Lock Host as Player 1
+            </label>
+        </div>
+
+        <button id="passPopupButton">Change Players</button>
+    </div>
+
+    <div id="livePlayerOrder"></div>
+
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+
+
+
+  const HOST_NAME = "Anthony at Jett Foundation";
+  const widget = document.getElementById("participantWidget");
+  const dropdown = document.getElementById("participantDropdown");
+  const orderList = document.getElementById("orderList");
+  const emptyOrderState = document.getElementById("emptyOrderState");
+  const forceHost = document.getElementById("forceHost");
+  const addParticipantButton = document.getElementById("addParticipantButton");
+  const removeParticipantButton = document.getElementById("removeParticipantButton");
+  const moveUpButton = document.getElementById("moveUpButton");
+  const moveDownButton = document.getElementById("moveDownButton");
+  const livePlayerOrder = document.getElementById("livePlayerOrder");
+  const PARTICIPANT_REFRESH_INTERVAL_MS = 2000;
+  const endSessionButton = document.getElementById("endSessionButton");
+  const openPopupButton = document.getElementById("openPopupButton");
+  let selectedNames = [];
+  let availableParticipants = [];
+  let selectedOrderIndex = -1;
+  let participantRefreshTimer = null;
+  let currentParticipantName = "";
+
+  function normalizeParticipantName(name) {
+    return typeof name === "string" ? name.trim().toLowerCase() : "";
+  }
+
+  function isHostParticipantName(name = currentParticipantName) {
+    return normalizeParticipantName(name) === normalizeParticipantName(HOST_NAME);
+  }
+
+  function syncHostUiVisibility() {
+    document.body.classList.toggle("non-host-newtab", !isHostParticipantName());
+  }
+
+  function getMaxSelectable() {
+    return forceHost.checked ? 3 : 4;
+  }
+
+  function buildFinalOrder() {
+    const finalOrder = [];
+    if (forceHost.checked) {
+      finalOrder.push(HOST_NAME);
+    }
+
+    return [...finalOrder, ...selectedNames];
+  }
+
+  function syncSelectedNamesToParticipants() {
+    const availableSet = new Set(availableParticipants);
+    const nextSelectedNames = selectedNames.filter(name => availableSet.has(name));
+
+    if (nextSelectedNames.length !== selectedNames.length) {
+      selectedNames = nextSelectedNames;
+      if (selectedOrderIndex >= selectedNames.length) {
+        selectedOrderIndex = selectedNames.length - 1;
+      }
+    }
+  }
+
+  function renderAvailableParticipants(selectedValue = dropdown.value) {
+    dropdown.innerHTML = "";
+
+    availableParticipants.forEach(name => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      dropdown.appendChild(option);
+    });
+
+    if (selectedValue && availableParticipants.includes(selectedValue)) {
+      dropdown.value = selectedValue;
+    }
+  }
+
+  function renderOrderList() {
+    const finalOrder = buildFinalOrder();
+    orderList.innerHTML = "";
+
+    if (!finalOrder.length) {
+      orderList.appendChild(emptyOrderState);
+      return;
+    }
+
+    finalOrder.forEach((name, index) => {
+      const selectedNameIndex = forceHost.checked ? index - 1 : index;
+      const item = document.createElement("li");
+      item.textContent = `${index + 1}. ${formatName(name)}`;
+      item.dataset.index = String(index);
+      item.classList.toggle("selected", selectedNameIndex === selectedOrderIndex);
+      item.addEventListener("click", () => {
+        if (selectedNameIndex < 0) {
+          return;
+        }
+
+        selectedOrderIndex = selectedNameIndex;
+        renderOrderList();
+      });
+      orderList.appendChild(item);
+    });
+  }
+
+  async function endSession() {
+    try {
+      await browser.webfuseSession.end();
+      alert("Session ended!");
+      return true;
+    } catch (err) {
+      console.error("Failed to end session:", err);
+      alert("Could not end session.");
+      return false;
+    }
+  }
+
+  function openGoogle() {
+    browser.webfuseSession.window.location.href = "https://www.google.com/";
+    return true;
+  }
+
+endSessionButton.addEventListener("click", async () => {
+  if (isHostParticipantName()) {
+    await endSession();
+    return;
+  }
+
+  openGoogle();
+});
+
+openPopupButton.addEventListener("click", async () => {
+  if (!isHostParticipantName()) {
+    return;
+  }
+
+  await browser.runtime.sendMessage({ action: "open_extension_popup" }).catch(() => undefined);
+});
+
+  widget.classList.add("open");
+
+  addParticipantButton.addEventListener("click", () => {
+    const nextName = dropdown.value;
+    if (!nextName) {
+      return;
+    }
+
+    if (selectedNames.includes(nextName)) {
+      selectedOrderIndex = selectedNames.indexOf(nextName);
+      renderOrderList();
+      return;
+    }
+
+    if (selectedNames.length >= getMaxSelectable()) {
+      alert(`You can select up to ${getMaxSelectable()} players.`);
+      return;
+    }
+
+    selectedNames.push(nextName);
+    selectedOrderIndex = selectedNames.length - 1;
+    renderOrder();
+  });
+
+  removeParticipantButton.addEventListener("click", () => {
+    if (selectedOrderIndex < 0 || selectedOrderIndex >= selectedNames.length) {
+      return;
+    }
+
+    selectedNames.splice(selectedOrderIndex, 1);
+    if (!selectedNames.length) {
+      selectedOrderIndex = -1;
+    } else if (selectedOrderIndex >= selectedNames.length) {
+      selectedOrderIndex = selectedNames.length - 1;
+    }
+
+    renderOrder();
+  });
+
+  moveUpButton.addEventListener("click", () => {
+    if (selectedOrderIndex <= 0) {
+      return;
+    }
+
+    const currentName = selectedNames[selectedOrderIndex];
+    selectedNames[selectedOrderIndex] = selectedNames[selectedOrderIndex - 1];
+    selectedNames[selectedOrderIndex - 1] = currentName;
+    selectedOrderIndex -= 1;
+    renderOrder();
+  });
+
+  moveDownButton.addEventListener("click", () => {
+    if (selectedOrderIndex < 0 || selectedOrderIndex >= selectedNames.length - 1) {
+      return;
+    }
+
+    const currentName = selectedNames[selectedOrderIndex];
+    selectedNames[selectedOrderIndex] = selectedNames[selectedOrderIndex + 1];
+    selectedNames[selectedOrderIndex + 1] = currentName;
+    selectedOrderIndex += 1;
+    renderOrder();
+  });
+
+  forceHost.addEventListener("change", () => {
+    const maxSelectable = getMaxSelectable();
+    if (selectedNames.length > maxSelectable) {
+      selectedNames = selectedNames.slice(0, maxSelectable);
+      if (selectedOrderIndex >= selectedNames.length) {
+        selectedOrderIndex = selectedNames.length - 1;
+      }
+      alert(`Host lock reduces the player list to ${maxSelectable} additional players.`);
+    }
+
+    renderOrder();
+  });
+
+    function renderOrder() {
+        const finalOrder = buildFinalOrder();
+        renderOrderList();
+
+        if (!finalOrder.length) {
+            livePlayerOrder.innerHTML = "";
+            return;
+        }
+
+        const formatted = finalOrder.map((n, i) =>
+            `${i + 1}. ${formatName(n)}`
+        ).join("<br>");
+
+
+        // Big live view
+        livePlayerOrder.innerHTML = formatted;
+    }
+
+  function applyParticipantList(participants = []) {
+    availableParticipants = participants.filter(name => (
+      normalizeParticipantName(name) !== normalizeParticipantName(HOST_NAME)
+    ));
+    syncSelectedNamesToParticipants();
+    renderAvailableParticipants();
+    renderOrder();
+  }
+
+  async function refreshParticipants() {
+    try {
+      const participants = await browser.webfuseSession.getParticipants();
+      const me = participants.find(participant => participant.self === true);
+      currentParticipantName = me ? me.name : "";
+      syncHostUiVisibility();
+      applyParticipantList(participants.map(participant => participant.name));
+    } catch (err) {
+      console.error("Failed to refresh participants:", err);
+    }
+  }
+
+  function ensureParticipantRefreshLoop() {
+    if (participantRefreshTimer) {
+      return;
+    }
+
+    participantRefreshTimer = window.setInterval(() => {
+      if (!document.hidden) {
+        refreshParticipants();
+      }
+    }, PARTICIPANT_REFRESH_INTERVAL_MS);
+  }
+
+  function syncViewportDimensions() {
+    browser.runtime.sendMessage({
+      action: "viewport_dimensions_updated",
+      width: window.innerWidth,
+      height: window.innerHeight
+    }).catch(() => undefined);
+  }
+
+  browser.runtime.onMessage.addListener(message => {
+    if (message.action === "participant_list") {
+      applyParticipantList(message.participants);
+      return;
+    }
+
+    if (message.action === "end_session") {
+      return openGoogle();
+    }
+  });
+
+  browser.runtime.sendMessage("popup_ready").then(message => {
+    if (message && message.action === "participant_list") {
+      applyParticipantList(message.participants);
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      syncViewportDimensions();
+      refreshParticipants();
+    }
+  });
+
+  window.addEventListener("focus", () => {
+    syncViewportDimensions();
+    refreshParticipants();
+  });
+  window.addEventListener("resize", syncViewportDimensions);
+
+  ensureParticipantRefreshLoop();
+  syncViewportDimensions();
+  refreshParticipants();
+
+    function formatName(name) {
+        const parts = name.trim().split(/\s+/);
+        if (parts.length === 1) return parts[0];
+
+        const first = parts[0];
+        const lastInitial = parts[parts.length - 1][0];
+      if (name !== "Anthony at Jett Foundation"){
+  return `${first} ${lastInitial}.`;}
+else {return "HOST - Anthony";}
+    }
+
+  document.getElementById("passPopupButton").onclick = () => {
+    const finalOrder = buildFinalOrder();
+
+    browser.webfuseSession.broadcastMessage("pause_players");
+    browser.runtime.sendMessage("pause_players");
+
+    const payload = finalOrder.length
+      ? "turn_change " + finalOrder.join(",")
+      : "turn_change";
+    browser.webfuseSession.broadcastMessage(payload);
+    browser.runtime.sendMessage(payload);
+  };
+
+  renderAvailableParticipants();
+  renderOrder();
+
+});
+</script>
+
+</body>
+</html>

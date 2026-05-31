@@ -1,0 +1,672 @@
+let participantNames = [];  // list of all names
+let myName = null;
+let myClientIndex = null;
+let lastOpenedParticipantKey = null;
+let huddleModeEnabled = false;
+let selectedPlayers = [];   // names chosen by host
+let latestNewtabViewport = null;
+
+const HOST_NAME = "anthony at jett foundation";
+const POPUP_REOPEN_DELAY = 150;
+const POPUP_PATH = "popup.html";
+
+const SOCKET_CONFIGS = [
+    { name: "socket1", url: "ws://localhost:50001/ws" }
+  ];
+
+const RECONNECT_DELAY = 2000;
+
+const sockets = {};
+const connected = {};
+const reconnectTimers = {};
+const pendingMessages = {};
+
+function flushPendingMessages(name) {
+    const socket = sockets[name];
+    const queue = pendingMessages[name];
+
+    if (!socket || socket.readyState !== WebSocket.OPEN || !queue || !queue.length) {
+        return;
+    }
+
+    while (queue.length) {
+        socket.send(queue.shift());
+    }
+}
+
+function connectWebSocket(name, url) {
+    // Prevent duplicate connections
+    if (
+        sockets[name] &&
+        (sockets[name].readyState === WebSocket.OPEN ||
+         sockets[name].readyState === WebSocket.CONNECTING)
+    ) {
+        return;
+    }
+
+    console.log(`[${name}] Connecting…`);
+    connected[name] = false;
+
+    const socket = new WebSocket(url);
+    sockets[name] = socket;
+
+    socket.addEventListener("open", () => {
+        console.log(`[${name}] Connected`);
+        connected[name] = true;
+        flushPendingMessages(name);
+
+        // Clear pending reconnect timer
+        if (reconnectTimers[name]) {
+            clearTimeout(reconnectTimers[name]);
+            reconnectTimers[name] = null;
+        }
+    });
+
+    socket.addEventListener("message", (event) => {
+        // handle messages
+    });
+
+    socket.addEventListener("error", (err) => {
+        // DO NOT call close() here
+        console.warn(`[${name}] WebSocket error (waiting for close)`);
+    });
+
+    socket.addEventListener("close", () => {
+        if (connected[name]) {
+            console.warn(`[${name}] Disconnected`);
+        }
+
+        connected[name] = false;
+
+        // Prevent reconnect stacking
+        if (reconnectTimers[name]) return;
+
+        reconnectTimers[name] = setTimeout(() => {
+            reconnectTimers[name] = null;
+            connectWebSocket(name, url);
+        }, RECONNECT_DELAY);
+    });
+}
+
+
+SOCKET_CONFIGS.forEach(cfg => {
+    connected[cfg.name] = false;
+    pendingMessages[cfg.name] = [];
+});
+
+logParticipants();
+
+function sendSafe(name, message) {
+    const config = SOCKET_CONFIGS.find(socketConfig => socketConfig.name === name);
+    if (!config) {
+        return;
+    }
+
+    const socket = sockets[name];
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(message);
+        return;
+    }
+
+    pendingMessages[name].push(message);
+    connectWebSocket(name, config.url);
+}
+
+
+
+// -----------------------------
+// WebFuse Events
+// -----------------------------
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function parseTurnChangeMessage(message) {
+    if (typeof message !== "string") {
+        return null;
+    }
+
+    if (message === "turn_change") {
+        return [];
+    }
+
+    if (!message.startsWith("turn_change ")) {
+        return null;
+    }
+
+    return message.slice("turn_change ".length).trim()
+        .split(",")
+        .map(name => name.trim())
+        .filter(Boolean);
+}
+
+function isPausePlayersMessage(message) {
+    return typeof message === "string" && message.startsWith("pause_players");
+}
+
+function isOverjoyedMessage(message) {
+    return typeof message === "string" && message.includes("Overjoyed");
+}
+
+function isHost() {
+    return normalizeParticipantName(myName) === HOST_NAME;
+}
+
+function notifyRuntime(action, data = {}) {
+    return Promise.race([
+        browser.runtime.sendMessage({ action, ...data }).catch(() => undefined),
+        sleep(100).then(() => undefined)
+    ]);
+}
+
+function normalizeViewportDimensions(dimensions) {
+    if (!dimensions || typeof dimensions !== "object") {
+        return null;
+    }
+
+    const width = Number(dimensions.width);
+    const height = Number(dimensions.height);
+
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+        return null;
+    }
+
+    return {
+        width: Math.round(width),
+        height: Math.round(height)
+    };
+}
+
+async function getSessionScreenViewport() {
+    if (!browser.webfuseSession || typeof browser.webfuseSession.getScreenSize !== "function") {
+        return latestNewtabViewport;
+    }
+
+    try {
+        const screenSize = await browser.webfuseSession.getScreenSize();
+        const normalizedViewport = normalizeViewportDimensions(screenSize);
+
+        if (normalizedViewport) {
+            latestNewtabViewport = normalizedViewport;
+        }
+    } catch (err) {
+        console.error("Failed to get session screen size:", err);
+    }
+
+    return latestNewtabViewport;
+}
+
+function getPopupController() {
+    return browser.browserAction ?? browser.action ?? null;
+}
+
+function configureExtensionPopup() {
+    const popupController = getPopupController();
+    if (!popupController) {
+        return;
+    }
+
+    if (typeof popupController.enablePopup === "function") {
+        popupController.enablePopup();
+    }
+
+    if (typeof popupController.setPopup === "function") {
+        popupController.setPopup({ popup: POPUP_PATH });
+    }
+}
+
+async function closeExtensionPopup() {
+    const popupController = getPopupController();
+    if (!popupController || typeof popupController.closePopup !== "function") {
+        return;
+    }
+
+    await popupController.closePopup();
+}
+
+async function openExtensionPopup() {
+    const popupController = getPopupController();
+    if (!popupController || typeof popupController.openPopup !== "function") {
+        return false;
+    }
+
+    configureExtensionPopup();
+
+    try {
+        popupController.openPopup(true);
+        return true;
+    } catch (errorWithKeepOpen) {
+        try {
+            popupController.openPopup();
+            return true;
+        } catch (errorWithoutArgs) {
+            console.error("Failed to open popup:", errorWithoutArgs ?? errorWithKeepOpen);
+            return false;
+        }
+    }
+}
+
+async function openParticipantJoinPopup(clientIndex) {
+    if (clientIndex === null || clientIndex !== myClientIndex) {
+        return false;
+    }
+
+    if (isHost()) {
+        return false;
+    }
+
+    try {
+        if (browser.webfuseSession && typeof browser.webfuseSession.openNewTab === "function") {
+            browser.webfuseSession.openNewTab();
+            await sleep(POPUP_REOPEN_DELAY);
+            return await openExtensionPopup();
+        }
+
+        console.warn("webfuseSession.openNewTab is unavailable; falling back to the extension popup");
+        return await openExtensionPopup();
+    } catch (err) {
+        console.error("Failed to open participant join surface:", err);
+        return false;
+    }
+}
+
+async function ensureHuddleModeEnabled() {
+    if (huddleModeEnabled) {
+        return true;
+    }
+
+    if (!browser.webfuseSession || typeof browser.webfuseSession.toggleHuddleMode !== "function") {
+        console.error("Failed to toggle huddle mode: webfuseSession.toggleHuddleMode is unavailable");
+        return false;
+    }
+
+    try {
+        huddleModeEnabled = await browser.webfuseSession.toggleHuddleMode();
+        return huddleModeEnabled;
+    } catch (err) {
+        console.error("Failed to toggle huddle mode:", err);
+        return false;
+    }
+}
+
+async function ensureParticipantState() {
+    if (myName && participantNames.length) {
+        return true;
+    }
+
+    try {
+        await logParticipants();
+    } catch (err) {
+        console.error("Failed to ensure participant state:", err);
+    }
+
+    return Boolean(myName && participantNames.length);
+}
+
+async function handleTurnChange(message, options = {}) {
+    const namesArray = parseTurnChangeMessage(message);
+    if (!namesArray) {
+        return false;
+    }
+
+    console.log("turn broadcast received:", message);
+    selectedPlayers = namesArray;
+    console.log("Selected players updated:", selectedPlayers);
+    await notifyRuntime("player_order_updated", { selectedPlayers: [...selectedPlayers] });
+
+    if (!options.hostOnly || isHost()) {
+        await updatePopupStatus();
+    }
+
+    return true;
+}
+
+async function handlePausePlayers(message) {
+    if (!isPausePlayersMessage(message)) {
+        return false;
+    }
+
+    await notifyRuntime("players_paused");
+    await revokePopupStatus();
+    return true;
+}
+
+function forwardOverjoyedMessage(message, options = {}) {
+    if (!isOverjoyedMessage(message)) {
+        return false;
+    }
+
+    if (options.requireConnected && !connected.socket1) {
+        return true;
+    }
+
+    console.log("Sent to Wisej Player 1:", message);
+    sendSafe("socket1", message);
+    return true;
+}
+
+function getParticipantClientIndex(participant) {
+    if (!participant || typeof participant !== "object") {
+        return null;
+    }
+
+    return participant.client_index ?? participant.clientIndex ?? null;
+}
+
+function mapParticipantRecord(participant) {
+    return {
+        name: participant.name,
+        client_index: getParticipantClientIndex(participant)
+    };
+}
+
+function getParticipantKey(name, clientIndex) {
+    const normalizedName = normalizeParticipantName(name);
+
+    if (clientIndex !== null) {
+        return `client:${clientIndex}`;
+    }
+
+    if (normalizedName) {
+        return `name:${normalizedName}`;
+    }
+
+    return null;
+}
+
+async function maybeOpenJoinTabForSelf(previousParticipants = []) {
+    const selfKey = getParticipantKey(myName, myClientIndex);
+    if (!selfKey) {
+        lastOpenedParticipantKey = null;
+        return false;
+    }
+
+    if (lastOpenedParticipantKey === selfKey) {
+        return false;
+    }
+
+    const alreadyTracked = previousParticipants.some(participant => (
+        getParticipantKey(participant.name, participant.client_index) === selfKey
+    ));
+
+    if (alreadyTracked) {
+        return false;
+    }
+
+    if (isHost()) {
+        lastOpenedParticipantKey = selfKey;
+        await ensureHuddleModeEnabled();
+        return false;
+    }
+
+    const didOpen = await openParticipantJoinPopup(myClientIndex);
+    if (didOpen) {
+        lastOpenedParticipantKey = selfKey;
+    }
+
+    return didOpen;
+}
+
+function scheduleParticipantRefresh(clientIndex) {
+    (async () => {
+        try {
+            const participants = await browser.webfuseSession.getParticipants();
+            const resolvedClientIndex = clientIndex ?? null;
+            const previousParticipantNames = [...participantNames];
+            const me = participants.find(p => p.self === true);
+
+            participantNames = participants.map(mapParticipantRecord);
+            myName = me ? me.name : null;
+            myClientIndex = getParticipantClientIndex(me);
+
+            if (resolvedClientIndex !== null) {
+                const participant = participantNames.find(x => x.client_index === resolvedClientIndex);
+                if (!participant) {
+                    console.warn("Joined participant was not present in refreshed list yet:", resolvedClientIndex);
+                }
+
+                await openParticipantJoinPopup(resolvedClientIndex);
+            }
+
+            await maybeOpenJoinTabForSelf(previousParticipantNames);
+
+            console.log("JOINED:", participantNames);
+            await populatePopup();
+        } catch (err) {
+            console.error("Error refreshing participants after join:", err);
+        }
+    })();
+}
+
+function handleParticipantJoined(message) {
+    if (!message || message.event_type !== "participant_joined") {
+        return false;
+    }
+
+    scheduleParticipantRefresh(getParticipantClientIndex(message));
+    return true;
+}
+
+function handleParticipantLeft(message) {
+    if (!message || message.event_type !== "participant_left") {
+        return false;
+    }
+
+    const clientIndex = getParticipantClientIndex(message);
+
+    const departingParticipant = participantNames.find(
+        x => x.client_index === clientIndex
+    );
+
+    participantNames = participantNames.filter(
+        x => x.client_index !== clientIndex
+    );
+
+    if (departingParticipant) {
+        selectedPlayers = selectedPlayers.filter(
+            name => normalizeParticipantName(name) !== normalizeParticipantName(departingParticipant.name)
+        );
+        notifyRuntime("player_order_updated", { selectedPlayers: [...selectedPlayers] });
+    }
+
+    console.log("LEFT:", participantNames);
+    populatePopup();
+    return true;
+}
+
+function handleHuddleMode(message) {
+    if (!message || message.event_type !== "huddle_mode") {
+        return false;
+    }
+
+    huddleModeEnabled = Boolean(message.enabled);
+    return true;
+}
+
+function handleScreenResized(message) {
+    if (!message || message.event_type !== "screen_resized") {
+        return false;
+    }
+
+    latestNewtabViewport = normalizeViewportDimensions(message);
+
+    if (latestNewtabViewport) {
+        notifyRuntime("viewport_dimensions_updated", latestNewtabViewport);
+    }
+
+    return true;
+}
+
+browser.webfuseSession.on.addListener(async (message) => {
+    if (await handleTurnChange(message)) {
+        return;
+    }
+
+    if (await handlePausePlayers(message)) {
+        return;
+    }
+
+    if (forwardOverjoyedMessage(message)) {
+        return;
+    }
+
+    if (handleParticipantJoined(message)) {
+        return;
+    }
+
+    if (handleHuddleMode(message)) {
+        return;
+    }
+
+    if (handleScreenResized(message)) {
+        return;
+    }
+
+    handleParticipantLeft(message);
+});
+
+//STEP 1 --- Listen for messages from content script
+browser.runtime.onMessage.addListener(async (message) => {
+    if (typeof message === "string" && message.includes("popup_ready")) {
+        await logParticipants();
+        return {
+            action: "participant_list",
+            participants: participantNames.map(p => p.name)
+        };
+    }
+
+    if (message && message.action === "viewport_dimensions_updated") {
+        latestNewtabViewport = await getSessionScreenViewport();
+
+        if (latestNewtabViewport) {
+            notifyRuntime("viewport_dimensions_updated", latestNewtabViewport);
+        }
+
+        return {
+            viewport: latestNewtabViewport
+        };
+    }
+
+    if (message && message.action === "request_viewport_dimensions") {
+        latestNewtabViewport = await getSessionScreenViewport();
+
+        return {
+            viewport: latestNewtabViewport
+        };
+    }
+
+    if (message && message.action === "request_player_number") {
+        return {
+            playerNumber: getPlayerNumberForName(message.name)
+        };
+    }
+
+    if (message && message.action === "check_join_tab") {
+        await logParticipants();
+        return {
+            participantName: myName,
+            clientIndex: myClientIndex
+        };
+    }
+
+    if (message && message.action === "open_extension_popup") {
+        if (!isHost()) {
+            return { opened: false };
+        }
+
+        const opened = await openExtensionPopup();
+        return { opened };
+    }
+
+    if (forwardOverjoyedMessage(message, { requireConnected: true })) {
+        return;
+    }
+
+    if (await handleTurnChange(message, { hostOnly: true })) {
+        return;
+    }
+
+    await handlePausePlayers(message);
+
+});
+
+//STEP 2 --- get participants and log their names
+async function logParticipants() {
+    try {
+        const previousParticipantNames = [...participantNames];
+        const participants = await browser.webfuseSession.getParticipants();
+        console.log("Fetched participants:", participants);
+
+        participantNames = participants.map(mapParticipantRecord);
+
+console.log(participantNames);
+
+        const me = participants.find(p => p.self === true);
+        myName = me ? me.name : null;
+        myClientIndex = getParticipantClientIndex(me);
+        await maybeOpenJoinTabForSelf(previousParticipantNames);
+
+    } catch (err) {
+        console.error("Error getting participants:", err);
+    }
+
+    await populatePopup();
+}
+
+
+//STEP 3 --- update popup content and display status
+async function updatePopupStatus() {
+    const hasParticipantState = await ensureParticipantState();
+
+    console.log("Name " + myName);
+    console.log("Active players:", selectedPlayers);
+
+    if (isHost()) {
+        await closeExtensionPopup();
+        return;
+    }
+
+    const shouldOpen = !hasParticipantState || !myName || participantNames.some(
+        participant => normalizeParticipantName(participant.name) === normalizeParticipantName(myName)
+    );
+
+    await closeExtensionPopup();
+
+    if (shouldOpen) {
+        await sleep(POPUP_REOPEN_DELAY);
+        await openExtensionPopup();
+    }
+}
+
+async function revokePopupStatus() {
+    console.log("revoke");
+    await closeExtensionPopup();
+}
+
+async function populatePopup() {
+    await notifyRuntime("participant_list", {
+        action: "participant_list",
+        participants: participantNames.map(p => p.name),
+    });
+}
+
+function normalizeParticipantName(name) {
+    return typeof name === "string" ? name.trim().toLowerCase() : "";
+}
+
+function getPlayerNumberForName(name) {
+    const normalizedName = normalizeParticipantName(name);
+    if (!normalizedName || !selectedPlayers.length) {
+        return null;
+    }
+
+    const maxPlayers = 4;
+    const playersToSend = selectedPlayers.slice(0, maxPlayers);
+    const playerIndex = playersToSend.findIndex((playerName) => normalizeParticipantName(playerName) === normalizedName);
+
+    if (playerIndex === -1) {
+        return null;
+    }
+
+    return String(playerIndex + 1);
+}
