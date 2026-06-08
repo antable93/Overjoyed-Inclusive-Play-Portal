@@ -1,58 +1,259 @@
-const CONTROL_BANNER_ID = "bga-control-banner";
+let hotseatCurrentlyVisible = false;
+let backgroundHotseatAlertShown = false;
+let lastHotseatElement = null;
+const DEBUG_LOGS = false;
+const HOTSEAT_NOTIFY_COOLDOWN_MS = 1200;
 
-function ensureBanner() {
-	let banner = document.getElementById(CONTROL_BANNER_ID);
-	if (banner) {
-		return banner;
+let hotseatMaskObserver = null;
+let observedHotseatMask = null;
+let hotseatMaskAttachObserver = null;
+let hotseatEvaluationPending = false;
+let lastHotseatNotificationAt = 0;
+
+function safeStringify(value) {
+	try {
+		return JSON.stringify(value);
+	} catch {
+		return "{}";
 	}
-
-	banner = document.createElement("div");
-	banner.id = CONTROL_BANNER_ID;
-	banner.style.position = "fixed";
-	banner.style.top = "12px";
-	banner.style.right = "12px";
-	banner.style.zIndex = "2147483647";
-	banner.style.maxWidth = "min(86vw, 420px)";
-	banner.style.padding = "8px 10px";
-	banner.style.borderRadius = "10px";
-	banner.style.border = "1px solid #4dd0e1";
-	banner.style.background = "rgba(5, 20, 26, 0.92)";
-	banner.style.color = "#e8eef5";
-	banner.style.font = "600 13px/1.4 Segoe UI, Tahoma, sans-serif";
-	banner.style.boxShadow = "0 6px 18px rgba(0, 0, 0, 0.35)";
-	banner.style.pointerEvents = "none";
-	banner.style.display = "none";
-
-	document.documentElement.appendChild(banner);
-	return banner;
 }
 
-function setParticipantBanner(participant) {
-	const banner = ensureBanner();
-	const name = typeof participant === "string" ? participant.trim() : "";
-
-	if (!name) {
-		banner.style.display = "none";
-		banner.textContent = "";
+function debugLog(step, data = {}) {
+	if (!DEBUG_LOGS) {
 		return;
 	}
 
-	banner.textContent = `Control owner: ${name}`;
-	banner.style.display = "block";
+	const message = `[content-BGA] ${step}${Object.keys(data).length ? `\n${safeStringify(data)}` : ""}`;
+	console.log(message);
 }
 
-chrome.runtime.onMessage.addListener((message) => {
-	if (message?.action === "bga_control_changed") {
-		setParticipantBanner(message.participant);
-	}
-});
+function getHotseatMaskElement() {
+	return document.querySelector("#hotseat_mask");
+}
 
-chrome.runtime.sendMessage({ action: "bga_sync_control" }, (response) => {
-	if (chrome.runtime.lastError) {
+function getHotseatPlayerName() {
+	const element = document.querySelector("#hotseat_mask_player_name .playername");
+	if (!element) {
+		return null;
+	}
+
+	const name = (element.textContent ?? "").trim();
+	return name.length ? name : null;
+}
+
+function isHotseatMaskDisplayed(element) {
+	if (!element || !element.isConnected) {
+		return false;
+	}
+
+	return window.getComputedStyle(element).display === "block";
+}
+
+function notifyBackgroundHotseatDetected() {
+	if (!browser.runtime || typeof browser.runtime.sendMessage !== "function") {
+		debugLog("runtime.sendMessage unavailable");
 		return;
 	}
 
-	if (response?.ok) {
-		setParticipantBanner(response.participant);
+	const currentUrl = window.location.href;
+	const now = Date.now();
+	if (now - lastHotseatNotificationAt < HOTSEAT_NOTIFY_COOLDOWN_MS) {
+		debugLog("skipping duplicate hotseat notification", {
+			cooldownMs: HOTSEAT_NOTIFY_COOLDOWN_MS
+		});
+		return;
 	}
-});
+	lastHotseatNotificationAt = now;
+
+	const hotseatPlayerName = getHotseatPlayerName();
+
+	browser.runtime.sendMessage({
+		target: "background",
+		action: "hotseat sent",
+		from: "content",
+		url: currentUrl,
+		hotseatPlayerName
+	}).then((response) => {
+		if (response && response.ack === "hotseat received") {
+			debugLog("background acknowledged", response);
+		}
+	}).catch((error) => {
+		debugLog("failed to notify background", { error: String(error) });
+	});
+
+	debugLog("hotseat detected and sent to background", { url: currentUrl, hotseatPlayerName });
+}
+
+function evaluateHotseatState(trigger) {
+	const hotseatElement = getHotseatMaskElement();
+	const visible = isHotseatMaskDisplayed(hotseatElement);
+	const isReappearedElement = visible && hotseatElement !== lastHotseatElement;
+
+	if (visible && (!hotseatCurrentlyVisible || isReappearedElement)) {
+		hotseatCurrentlyVisible = true;
+		lastHotseatElement = hotseatElement;
+		debugLog("hotseat became visible", { trigger, reappeared: isReappearedElement });
+		notifyBackgroundHotseatDetected();
+		return;
+	}
+
+	if (!visible && hotseatCurrentlyVisible) {
+		hotseatCurrentlyVisible = false;
+		lastHotseatElement = null;
+		debugLog("hotseat no longer visible", { trigger });
+	}
+}
+
+function scheduleHotseatEvaluation(trigger) {
+	if (hotseatEvaluationPending) {
+		return;
+	}
+
+	hotseatEvaluationPending = true;
+	const evaluate = () => {
+		hotseatEvaluationPending = false;
+		evaluateHotseatState(trigger);
+	};
+
+	if (typeof window.requestAnimationFrame === "function") {
+		window.requestAnimationFrame(evaluate);
+		return;
+	}
+
+	window.setTimeout(evaluate, 16);
+}
+
+function attachHotseatMaskObserver() {
+	const hotseatMask = getHotseatMaskElement();
+	if (!hotseatMask) {
+		return false;
+	}
+
+	if (hotseatMaskObserver && observedHotseatMask === hotseatMask) {
+		return true;
+	}
+
+	if (hotseatMaskObserver) {
+		hotseatMaskObserver.disconnect();
+		hotseatMaskObserver = null;
+	}
+
+	hotseatMaskObserver = new MutationObserver(() => {
+		scheduleHotseatEvaluation("hotseat-mask-mutation");
+	});
+
+	hotseatMaskObserver.observe(hotseatMask, {
+		attributes: true,
+		attributeFilter: ["class", "style", "hidden", "aria-hidden"]
+	});
+
+	observedHotseatMask = hotseatMask;
+	scheduleHotseatEvaluation("hotseat-mask-observed");
+	debugLog("hotseat mask observer attached");
+	return true;
+}
+
+function ensureHotseatMaskObserverAttached() {
+	if (attachHotseatMaskObserver()) {
+		if (hotseatMaskAttachObserver) {
+			hotseatMaskAttachObserver.disconnect();
+			hotseatMaskAttachObserver = null;
+		}
+		return;
+	}
+
+	if (hotseatMaskAttachObserver) {
+		return;
+	}
+
+	hotseatMaskAttachObserver = new MutationObserver(() => {
+		if (attachHotseatMaskObserver()) {
+			hotseatMaskAttachObserver.disconnect();
+			hotseatMaskAttachObserver = null;
+		}
+	});
+
+	hotseatMaskAttachObserver.observe(document.documentElement, {
+		childList: true,
+		subtree: true
+	});
+}
+
+function attachWebfuseDebugListener() {
+	if (!DEBUG_LOGS) {
+		return;
+	}
+
+	if (!browser.webfuseSession || !browser.webfuseSession.on || typeof browser.webfuseSession.on.addListener !== "function") {
+		debugLog("webfuseSession.on unavailable");
+		return;
+	}
+
+	browser.webfuseSession.on.addListener((rawMessage) => {
+		let parsed = rawMessage;
+
+		if (typeof rawMessage === "string") {
+			try {
+				parsed = JSON.parse(rawMessage);
+			} catch {
+				parsed = rawMessage;
+			}
+		} else if (
+			rawMessage
+			&& typeof rawMessage === "object"
+			&& rawMessage.payload
+			&& typeof rawMessage.payload === "object"
+			&& typeof rawMessage.payload.message === "string"
+		) {
+			try {
+				parsed = JSON.parse(rawMessage.payload.message);
+			} catch {
+				parsed = rawMessage.payload.message;
+			}
+		} else if (rawMessage && typeof rawMessage === "object" && typeof rawMessage.message === "string") {
+			try {
+				parsed = JSON.parse(rawMessage.message);
+			} catch {
+				parsed = rawMessage.message;
+			}
+		}
+
+		const isBackgroundHotseatConfirmation = Boolean(
+			parsed
+			&& typeof parsed === "object"
+			&& parsed.type === "bga_debug"
+			&& parsed.step === "hotseat message received from content"
+		);
+
+		if (!isBackgroundHotseatConfirmation || backgroundHotseatAlertShown) {
+			return;
+		}
+
+		backgroundHotseatAlertShown = true;
+		debugLog("background hotseat confirmation", parsed.data ?? {});
+	});
+
+	debugLog("webfuse debug listener attached");
+}
+
+function startHotseatWatchers() {
+	scheduleHotseatEvaluation("startup");
+	ensureHotseatMaskObserverAttached();
+
+	document.addEventListener("visibilitychange", () => {
+		if (!document.hidden) {
+			ensureHotseatMaskObserverAttached();
+			scheduleHotseatEvaluation("visibility");
+		}
+	});
+
+	debugLog("hotseat watchers started");
+}
+
+function initializeContentBGA() {
+	debugLog("content script start", { url: window.location.href });
+	attachWebfuseDebugListener();
+	startHotseatWatchers();
+}
+
+initializeContentBGA();

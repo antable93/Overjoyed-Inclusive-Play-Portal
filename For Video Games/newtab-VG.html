@@ -74,6 +74,10 @@ button:hover { background: #444; }
   opacity: 1;
 }
 
+#participantWidget.participant-update-flash {
+  animation: participantUpdateFlash 700ms ease-out;
+}
+
 #participantWidget h1 {
   font-size: 1.1em;
   margin-bottom: 4px;
@@ -158,6 +162,28 @@ button:hover { background: #444; }
 #forceHostRow {
   margin: 8px 0;
   font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+#forceHostRow label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+#forceHostRow .secondaryButton {
+  width: auto;
+  margin-top: 0;
+  padding: 6px 12px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.2;
+  flex: 0 0 auto;
 }
 
 #playerOrder {
@@ -171,12 +197,27 @@ button:hover { background: #444; }
   margin-top: 6px;
 }
 
+#awaitingTurnHostFrame {
+  width: min(92vw, 640px);
+  height: min(36vh, 360px);
+  border: 1px solid #333;
+  border-radius: 8px;
+  background: #000;
+  margin-top: 8px;
+}
+
 .pause {
   background: #611;
   border-color: #933;
 }
 .pause:hover {
   background: #822;
+}
+
+#forceDesktopButton.is-active {
+  background: rgba(0, 167, 209, 0.95);
+  border-color: #7ce8ff;
+  box-shadow: 0 0 0 2px rgba(124, 232, 255, 0.22);
 }
 
 #endSessionButton {
@@ -221,6 +262,65 @@ button:hover { background: #444; }
         color: #fff;
         z-index: 10;
     }
+
+#livePlayerOrder.removal-flash {
+  animation: removalFlash 700ms ease-out;
+}
+
+#livePlayerOrder.participant-update-flash {
+  animation: liveOrderFlash 700ms ease-out;
+}
+
+@keyframes removalFlash {
+  0% {
+    color: #fff;
+    text-shadow: 0 0 0 rgba(0, 167, 209, 0);
+    transform: translateX(-50%) scale(1);
+  }
+  30% {
+    color: #7ce8ff;
+    text-shadow: 0 0 18px rgba(0, 167, 209, 0.85);
+    transform: translateX(-50%) scale(1.03);
+  }
+  100% {
+    color: #fff;
+    text-shadow: 0 0 0 rgba(0, 167, 209, 0);
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+@keyframes participantUpdateFlash {
+  0% {
+    border-color: #333;
+    box-shadow: 0 0 0 rgba(0, 167, 209, 0);
+    background: #000;
+  }
+  25% {
+    border-color: #00a7d1;
+    box-shadow: 0 0 0 2px rgba(124, 232, 255, 0.18), 0 0 24px rgba(0, 167, 209, 0.4);
+    background: rgba(0, 167, 209, 0.12);
+  }
+  100% {
+    border-color: #333;
+    box-shadow: 0 0 0 rgba(0, 167, 209, 0);
+    background: #000;
+  }
+}
+
+@keyframes liveOrderFlash {
+  0% {
+    color: #fff;
+    text-shadow: 0 0 0 rgba(0, 167, 209, 0);
+  }
+  25% {
+    color: #7ce8ff;
+    text-shadow: 0 0 16px rgba(0, 167, 209, 0.9);
+  }
+  100% {
+    color: #fff;
+    text-shadow: 0 0 0 rgba(0, 167, 209, 0);
+  }
+}
 
 @media (max-width: 760px) {
   #selectorGrid {
@@ -278,10 +378,20 @@ body.non-host-newtab > * {
                 <input type="checkbox" id="forceHost">
                 Lock Host as Player 1
             </label>
+          <button id="forceDesktopButton" class="secondaryButton">Force Desktop</button>
+          <button id="resetAutoButton" class="secondaryButton">Reset To Auto</button>
         </div>
 
         <button id="passPopupButton">Change Players</button>
     </div>
+
+    <iframe
+      id="awaitingTurnHostFrame"
+      title="Awaiting Turn Feed"
+      src="about:blank"
+      allow="autoplay; fullscreen; clipboard-read; clipboard-write"
+      referrerpolicy="no-referrer"
+    ></iframe>
 
     <div id="livePlayerOrder"></div>
 
@@ -302,15 +412,21 @@ document.addEventListener("DOMContentLoaded", () => {
   const removeParticipantButton = document.getElementById("removeParticipantButton");
   const moveUpButton = document.getElementById("moveUpButton");
   const moveDownButton = document.getElementById("moveDownButton");
+  const forceDesktopButton = document.getElementById("forceDesktopButton");
+  const resetAutoButton = document.getElementById("resetAutoButton");
   const livePlayerOrder = document.getElementById("livePlayerOrder");
+  const awaitingTurnHostFrame = document.getElementById("awaitingTurnHostFrame");
   const PARTICIPANT_REFRESH_INTERVAL_MS = 2000;
   const endSessionButton = document.getElementById("endSessionButton");
   const openPopupButton = document.getElementById("openPopupButton");
+  const VDO_AWAITING_TURN_URL = "https://vdo.ninja/?view=EApduD5&videobitrate=10000&proaudio&quality=0&noaudio&nocontrols";
   let selectedNames = [];
   let availableParticipants = [];
   let selectedOrderIndex = -1;
   let participantRefreshTimer = null;
   let currentParticipantName = "";
+  let playerModeOverrides = {};
+  let removalFlashTimer = null;
 
   function normalizeParticipantName(name) {
     return typeof name === "string" ? name.trim().toLowerCase() : "";
@@ -321,7 +437,17 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function syncHostUiVisibility() {
-    document.body.classList.toggle("non-host-newtab", !isHostParticipantName());
+    const isHost = isHostParticipantName();
+    document.body.classList.toggle("non-host-newtab", !isHost);
+
+    if (!awaitingTurnHostFrame) {
+      return;
+    }
+
+    const nextFrameSrc = isHost ? VDO_AWAITING_TURN_URL : "about:blank";
+    if (awaitingTurnHostFrame.getAttribute("src") !== nextFrameSrc) {
+      awaitingTurnHostFrame.src = nextFrameSrc;
+    }
   }
 
   function getMaxSelectable() {
@@ -349,17 +475,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function prunePlayerModeOverridesToParticipants() {
+    const availableSet = new Set(availableParticipants.map(name => normalizeParticipantName(name)));
+
+    playerModeOverrides = Object.fromEntries(
+      Object.entries(playerModeOverrides).filter(([name]) => availableSet.has(name))
+    );
+  }
+
   function renderAvailableParticipants(selectedValue = dropdown.value) {
+    const selectableParticipants = availableParticipants.filter(name => !selectedNames.includes(name));
     dropdown.innerHTML = "";
 
-    availableParticipants.forEach(name => {
+    selectableParticipants.forEach(name => {
       const option = document.createElement("option");
       option.value = name;
       option.textContent = name;
       dropdown.appendChild(option);
     });
 
-    if (selectedValue && availableParticipants.includes(selectedValue)) {
+    if (selectedValue && selectableParticipants.includes(selectedValue)) {
       dropdown.value = selectedValue;
     }
   }
@@ -385,10 +520,75 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         selectedOrderIndex = selectedNameIndex;
-        renderOrderList();
+        renderOrder();
       });
       orderList.appendChild(item);
     });
+  }
+
+  function getSelectedPlayerName() {
+    if (selectedOrderIndex < 0 || selectedOrderIndex >= selectedNames.length) {
+      return null;
+    }
+
+    return selectedNames[selectedOrderIndex];
+  }
+
+  function syncModeActionState() {
+    const selectedPlayerName = getSelectedPlayerName();
+    const normalizedSelectedPlayerName = normalizeParticipantName(selectedPlayerName || "");
+    const selectedPlayerMode = normalizedSelectedPlayerName ? (playerModeOverrides[normalizedSelectedPlayerName] || "auto") : "auto";
+    const isDesktopForced = selectedPlayerMode === "desktop";
+
+    forceDesktopButton.classList.toggle("is-active", isDesktopForced);
+    forceDesktopButton.setAttribute("aria-pressed", String(isDesktopForced));
+    resetAutoButton.classList.toggle("is-active", selectedPlayerMode === "auto" && Boolean(selectedPlayerName));
+    resetAutoButton.setAttribute("aria-pressed", String(selectedPlayerMode === "auto" && Boolean(selectedPlayerName)));
+  }
+
+  function flashRemovalFeedback() {
+    if (removalFlashTimer) {
+      clearTimeout(removalFlashTimer);
+      removalFlashTimer = null;
+    }
+
+    widget.classList.remove("participant-update-flash");
+    livePlayerOrder.classList.remove("removal-flash");
+    livePlayerOrder.classList.remove("participant-update-flash");
+    void livePlayerOrder.offsetWidth;
+    void widget.offsetWidth;
+    widget.classList.add("participant-update-flash");
+    livePlayerOrder.classList.add("removal-flash");
+    livePlayerOrder.classList.add("participant-update-flash");
+
+    removalFlashTimer = window.setTimeout(() => {
+      widget.classList.remove("participant-update-flash");
+      livePlayerOrder.classList.remove("removal-flash");
+      livePlayerOrder.classList.remove("participant-update-flash");
+      removalFlashTimer = null;
+    }, 750);
+  }
+
+  function flashJoinFeedback() {
+    flashRemovalFeedback();
+  }
+
+  function setSelectedPlayerMode(mode) {
+    const selectedPlayerName = getSelectedPlayerName();
+    const normalizedSelectedPlayerName = normalizeParticipantName(selectedPlayerName || "");
+
+    if (!normalizedSelectedPlayerName) {
+      return null;
+    }
+
+    if (mode === "auto") {
+      delete playerModeOverrides[normalizedSelectedPlayerName];
+    } else {
+      playerModeOverrides[normalizedSelectedPlayerName] = mode;
+    }
+
+    syncModeActionState();
+    return selectedPlayerName;
   }
 
   async function endSession() {
@@ -488,6 +688,52 @@ openPopupButton.addEventListener("click", async () => {
     renderOrder();
   });
 
+  forceDesktopButton.addEventListener("click", async () => {
+    if (!isHostParticipantName()) {
+      return;
+    }
+
+    if (selectedOrderIndex < 0 || selectedOrderIndex >= selectedNames.length) {
+      return;
+    }
+
+    const selectedPlayerName = setSelectedPlayerMode("desktop");
+    if (!selectedPlayerName) {
+      return;
+    }
+
+    await browser.runtime.sendMessage({
+      action: "force_player_mode",
+      mode: "desktop",
+      name: selectedPlayerName
+    }).catch((err) => {
+      console.error("Failed to send force desktop request:", err);
+    });
+  });
+
+  resetAutoButton.addEventListener("click", async () => {
+    if (!isHostParticipantName()) {
+      return;
+    }
+
+    if (selectedOrderIndex < 0 || selectedOrderIndex >= selectedNames.length) {
+      return;
+    }
+
+    const selectedPlayerName = setSelectedPlayerMode("auto");
+    if (!selectedPlayerName) {
+      return;
+    }
+
+    await browser.runtime.sendMessage({
+      action: "force_player_mode",
+      mode: "auto",
+      name: selectedPlayerName
+    }).catch((err) => {
+      console.error("Failed to send reset auto request:", err);
+    });
+  });
+
   forceHost.addEventListener("change", () => {
     const maxSelectable = getMaxSelectable();
     if (selectedNames.length > maxSelectable) {
@@ -504,6 +750,7 @@ openPopupButton.addEventListener("click", async () => {
     function renderOrder() {
         const finalOrder = buildFinalOrder();
         renderOrderList();
+        syncModeActionState();
 
         if (!finalOrder.length) {
             livePlayerOrder.innerHTML = "";
@@ -519,13 +766,51 @@ openPopupButton.addEventListener("click", async () => {
         livePlayerOrder.innerHTML = formatted;
     }
 
-  function applyParticipantList(participants = []) {
+  function applyParticipantList(participants = [], participantModeOverridesFromMessage = null) {
+    const previousAvailableParticipants = [...availableParticipants];
+    if (participantModeOverridesFromMessage && typeof participantModeOverridesFromMessage === "object") {
+      playerModeOverrides = participantModeOverridesFromMessage;
+    }
+
     availableParticipants = participants.filter(name => (
       normalizeParticipantName(name) !== normalizeParticipantName(HOST_NAME)
     ));
+
+    const hadJoin = availableParticipants.some(name => (
+      !previousAvailableParticipants.some(previousName => normalizeParticipantName(previousName) === normalizeParticipantName(name))
+    ));
+
     syncSelectedNamesToParticipants();
+    prunePlayerModeOverridesToParticipants();
     renderAvailableParticipants();
     renderOrder();
+
+    if (hadJoin) {
+      flashJoinFeedback();
+    }
+  }
+
+  function removeParticipantEverywhere(name) {
+    const normalizedName = normalizeParticipantName(name);
+    if (!normalizedName) {
+      return;
+    }
+
+    availableParticipants = availableParticipants.filter(participantName => normalizeParticipantName(participantName) !== normalizedName);
+    selectedNames = selectedNames.filter(participantName => normalizeParticipantName(participantName) !== normalizedName);
+    delete playerModeOverrides[normalizedName];
+
+    if (selectedOrderIndex >= selectedNames.length) {
+      selectedOrderIndex = selectedNames.length - 1;
+    }
+
+    if (selectedOrderIndex >= 0 && normalizeParticipantName(selectedNames[selectedOrderIndex] || "") === normalizedName) {
+      selectedOrderIndex = -1;
+    }
+
+    renderAvailableParticipants();
+    renderOrder();
+    flashRemovalFeedback();
   }
 
   async function refreshParticipants() {
@@ -562,7 +847,13 @@ openPopupButton.addEventListener("click", async () => {
 
   browser.runtime.onMessage.addListener(message => {
     if (message.action === "participant_list") {
-      applyParticipantList(message.participants);
+      applyParticipantList(message.participants, message.playerModeOverrides);
+      return;
+    }
+
+    if (message.action === "participant_left") {
+      removeParticipantEverywhere(message.name ?? message.participantName ?? message.participant?.name);
+      refreshParticipants();
       return;
     }
 
@@ -573,7 +864,7 @@ openPopupButton.addEventListener("click", async () => {
 
   browser.runtime.sendMessage("popup_ready").then(message => {
     if (message && message.action === "participant_list") {
-      applyParticipantList(message.participants);
+      applyParticipantList(message.participants, message.playerModeOverrides);
     }
   });
 

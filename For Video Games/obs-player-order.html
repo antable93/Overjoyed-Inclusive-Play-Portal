@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OBS Player Order Overlay</title>
+  <style>
+    :root {
+      --accent: #00a7d1;
+      --card-bg: rgba(0, 0, 0, 0.68);
+      --card-border: rgba(0, 167, 209, 0.9);
+      --text-color: #ffffff;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    .name-card {
+      position: absolute;
+      left: 40px;
+      top: 40px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: var(--card-bg);
+      color: var(--text-color);
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1.2;
+      user-select: none;
+      touch-action: none;
+      cursor: grab;
+      white-space: nowrap;
+      box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+    }
+
+    .name-card.dragging {
+      cursor: grabbing;
+      box-shadow: 0 0 0 2px rgba(0, 167, 209, 0.32);
+    }
+
+    #status {
+      position: absolute;
+      right: 12px;
+      bottom: 10px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: rgba(255, 255, 255, 0.85);
+      font-size: 12px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="status">Connecting...</div>
+
+  <script>
+    const WS_URL = "ws://127.0.0.1:50001/ws";
+    const POSITIONS_KEY = "obs_player_positions_v1";
+
+    const stage = document.getElementById("stage");
+    const statusEl = document.getElementById("status");
+
+    let socket = null;
+    let reconnectTimer = null;
+    let positions = loadPositions();
+
+    function loadPositions() {
+      try {
+        const raw = localStorage.getItem(POSITIONS_KEY);
+        if (!raw) {
+          return {};
+        }
+
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function savePositions() {
+      localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions));
+    }
+
+    function setStatus(text) {
+      statusEl.textContent = text;
+    }
+
+    function getCardByName(name) {
+      return stage.querySelector(`[data-player-name="${cssEscape(name)}"]`);
+    }
+
+    function cssEscape(value) {
+      if (window.CSS && typeof window.CSS.escape === "function") {
+        return window.CSS.escape(value);
+      }
+
+      return String(value).replace(/"/g, "\\\"");
+    }
+
+    function makeDraggable(card, playerName) {
+      let dragActive = false;
+      let startX = 0;
+      let startY = 0;
+      let originX = 0;
+      let originY = 0;
+
+      card.addEventListener("pointerdown", (event) => {
+        dragActive = true;
+        card.classList.add("dragging");
+        card.setPointerCapture(event.pointerId);
+
+        startX = event.clientX;
+        startY = event.clientY;
+        originX = parseFloat(card.style.left) || 0;
+        originY = parseFloat(card.style.top) || 0;
+      });
+
+      card.addEventListener("pointermove", (event) => {
+        if (!dragActive) {
+          return;
+        }
+
+        const nextX = originX + (event.clientX - startX);
+        const nextY = originY + (event.clientY - startY);
+
+        card.style.left = `${nextX}px`;
+        card.style.top = `${nextY}px`;
+      });
+
+      const stopDrag = (event) => {
+        if (!dragActive) {
+          return;
+        }
+
+        dragActive = false;
+        card.classList.remove("dragging");
+
+        positions[playerName] = {
+          x: parseFloat(card.style.left) || 0,
+          y: parseFloat(card.style.top) || 0
+        };
+        savePositions();
+
+        try {
+          card.releasePointerCapture(event.pointerId);
+        } catch {
+          // Ignore capture release errors.
+        }
+      };
+
+      card.addEventListener("pointerup", stopDrag);
+      card.addEventListener("pointercancel", stopDrag);
+    }
+
+    function ensureCard(playerName, index) {
+      let card = getCardByName(playerName);
+      if (card) {
+        card.textContent = `${index + 1}. ${playerName}`;
+        return card;
+      }
+
+      card = document.createElement("div");
+      card.className = "name-card";
+      card.dataset.playerName = playerName;
+      card.textContent = `${index + 1}. ${playerName}`;
+
+      const existingPosition = positions[playerName] || { x: 40, y: 40 + index * 64 };
+      card.style.left = `${existingPosition.x}px`;
+      card.style.top = `${existingPosition.y}px`;
+
+      makeDraggable(card, playerName);
+      stage.appendChild(card);
+      return card;
+    }
+
+    function pruneCards(orderSet) {
+      const allCards = Array.from(stage.querySelectorAll(".name-card"));
+      allCards.forEach((card) => {
+        const cardName = card.dataset.playerName || "";
+        if (!orderSet.has(cardName)) {
+          card.remove();
+        }
+      });
+    }
+
+    function renderOrder(order) {
+      const validOrder = order.filter((name) => typeof name === "string" && name.trim().length > 0);
+      const orderSet = new Set(validOrder);
+
+      pruneCards(orderSet);
+
+      validOrder.forEach((playerName, index) => {
+        ensureCard(playerName, index);
+      });
+    }
+
+    function handleSocketMessage(raw) {
+      let message;
+
+      try {
+        message = JSON.parse(raw);
+      } catch {
+        return;
+      }
+
+      if (message.type !== "player_order" || !Array.isArray(message.order)) {
+        return;
+      }
+
+      renderOrder(message.order);
+    }
+
+    function connect() {
+      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+
+      setStatus("Connecting...");
+      socket = new WebSocket(WS_URL);
+
+      socket.addEventListener("open", () => {
+        setStatus("Connected");
+      });
+
+      socket.addEventListener("message", (event) => {
+        handleSocketMessage(event.data);
+      });
+
+      socket.addEventListener("close", () => {
+        setStatus("Disconnected - retrying");
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+        }
+
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          connect();
+        }, 1500);
+      });
+
+      socket.addEventListener("error", () => {
+        try {
+          socket.close();
+        } catch {
+          // Ignore close errors.
+        }
+      });
+    }
+
+    connect();
+  </script>
+</body>
+</html>

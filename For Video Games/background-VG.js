@@ -4,6 +4,7 @@ let myClientIndex = null;
 let lastOpenedParticipantKey = null;
 let huddleModeEnabled = false;
 let selectedPlayers = [];   // names chosen by host
+let participantModeOverrides = {};
 let latestNewtabViewport = null;
 
 const HOST_NAME = "anthony at jett foundation";
@@ -111,6 +112,14 @@ function sendSafe(name, message) {
     connectWebSocket(name, config.url);
 }
 
+function sendObsPlayerOrder(order = []) {
+    sendSafe("socket1", JSON.stringify({
+        type: "player_order",
+        order: Array.isArray(order) ? order : [],
+        ts: Date.now()
+    }));
+}
+
 
 
 // -----------------------------
@@ -137,6 +146,36 @@ function parseTurnChangeMessage(message) {
         .split(",")
         .map(name => name.trim())
         .filter(Boolean);
+}
+
+function parseModeOverrideMessage(message) {
+    if (typeof message !== "string" || !message.startsWith("mode_override ")) {
+        return null;
+    }
+
+    const payloadText = message.slice("mode_override ".length).trim();
+    if (!payloadText) {
+        return null;
+    }
+
+    try {
+        const payload = JSON.parse(payloadText);
+        const mode = String(payload?.mode ?? "").trim().toLowerCase();
+        const name = typeof payload?.name === "string" ? payload.name.trim() : "";
+
+        if (!name || (mode !== "desktop" && mode !== "phone" && mode !== "auto")) {
+            return null;
+        }
+
+        return { mode, name };
+    } catch (err) {
+        console.warn("Failed to parse mode override payload:", err);
+        return null;
+    }
+}
+
+function buildModeOverrideMessage(mode, name) {
+    return `mode_override ${JSON.stringify({ mode, name })}`;
 }
 
 function isPausePlayersMessage(message) {
@@ -308,10 +347,41 @@ async function handleTurnChange(message, options = {}) {
     selectedPlayers = namesArray;
     console.log("Selected players updated:", selectedPlayers);
     await notifyRuntime("player_order_updated", { selectedPlayers: [...selectedPlayers] });
+    sendObsPlayerOrder(selectedPlayers);
 
     if (!options.hostOnly || isHost()) {
         await updatePopupStatus();
     }
+
+    return true;
+}
+
+async function handleModeOverride(message) {
+    const parsedMessage = parseModeOverrideMessage(message);
+    if (!parsedMessage) {
+        return false;
+    }
+
+    await ensureParticipantState();
+
+    const normalizedTargetName = normalizeParticipantName(parsedMessage.name);
+    if (parsedMessage.mode === "auto") {
+        delete participantModeOverrides[normalizedTargetName];
+    } else {
+        participantModeOverrides[normalizedTargetName] = parsedMessage.mode;
+    }
+
+    if (normalizedTargetName !== normalizeParticipantName(myName)) {
+        await populatePopup();
+        return true;
+    }
+
+    await notifyRuntime("force_mode_override", {
+        mode: parsedMessage.mode,
+        targetName: parsedMessage.name
+    });
+
+    await populatePopup();
 
     return true;
 }
@@ -346,6 +416,14 @@ function getParticipantClientIndex(participant) {
     }
 
     return participant.client_index ?? participant.clientIndex ?? null;
+}
+
+function getParticipantName(participant) {
+    if (!participant || typeof participant !== "object") {
+        return null;
+    }
+
+    return typeof participant.name === "string" ? participant.name.trim() : null;
 }
 
 function mapParticipantRecord(participant) {
@@ -448,21 +526,49 @@ function handleParticipantLeft(message) {
     }
 
     const clientIndex = getParticipantClientIndex(message);
+    const departingNameFromMessage = getParticipantName(message);
+    const normalizedDepartingNameFromMessage = normalizeParticipantName(departingNameFromMessage);
 
-    const departingParticipant = participantNames.find(
-        x => x.client_index === clientIndex
-    );
+    const departingParticipant = participantNames.find((participant) => {
+        if (clientIndex !== null) {
+            return participant.client_index === clientIndex;
+        }
 
-    participantNames = participantNames.filter(
-        x => x.client_index !== clientIndex
-    );
+        return normalizeParticipantName(participant.name) === normalizedDepartingNameFromMessage;
+    });
 
-    if (departingParticipant) {
+    const departingName = departingParticipant?.name ?? departingNameFromMessage ?? null;
+    const normalizedDepartingName = normalizeParticipantName(departingName);
+
+    const previousParticipantCount = participantNames.length;
+    participantNames = participantNames.filter((participant) => {
+        if (clientIndex !== null && participant.client_index === clientIndex) {
+            return false;
+        }
+
+        if (normalizedDepartingName && normalizeParticipantName(participant.name) === normalizedDepartingName) {
+            return false;
+        }
+
+        return true;
+    });
+
+    if (normalizedDepartingName) {
         selectedPlayers = selectedPlayers.filter(
-            name => normalizeParticipantName(name) !== normalizeParticipantName(departingParticipant.name)
+            name => normalizeParticipantName(name) !== normalizedDepartingName
         );
+        delete participantModeOverrides[normalizedDepartingName];
         notifyRuntime("player_order_updated", { selectedPlayers: [...selectedPlayers] });
+        sendObsPlayerOrder(selectedPlayers);
     }
+
+    notifyRuntime("participant_left", {
+        name: departingName,
+        participantName: departingName,
+        clientIndex
+    });
+
+    scheduleParticipantRefresh(null);
 
     console.log("LEFT:", participantNames);
     populatePopup();
@@ -493,6 +599,10 @@ function handleScreenResized(message) {
 }
 
 browser.webfuseSession.on.addListener(async (message) => {
+    if (await handleModeOverride(message)) {
+        return;
+    }
+
     if (await handleTurnChange(message)) {
         return;
     }
@@ -522,11 +632,29 @@ browser.webfuseSession.on.addListener(async (message) => {
 
 //STEP 1 --- Listen for messages from content script
 browser.runtime.onMessage.addListener(async (message) => {
+    if (message && message.action === "force_player_mode") {
+        if (!isHost()) {
+            return { ok: false };
+        }
+
+        const mode = String(message.mode ?? "").trim().toLowerCase();
+        const name = typeof message.name === "string" ? message.name.trim() : "";
+        if (!name || (mode !== "desktop" && mode !== "phone" && mode !== "auto")) {
+            return { ok: false };
+        }
+
+        const modeMessage = buildModeOverrideMessage(mode, name);
+        browser.webfuseSession.broadcastMessage(modeMessage);
+        await handleModeOverride(modeMessage);
+        return { ok: true };
+    }
+
     if (typeof message === "string" && message.includes("popup_ready")) {
         await logParticipants();
         return {
             action: "participant_list",
-            participants: participantNames.map(p => p.name)
+            participants: participantNames.map(p => p.name),
+            playerModeOverrides: { ...participantModeOverrides }
         };
     }
 
@@ -606,6 +734,7 @@ console.log(participantNames);
     }
 
     await populatePopup();
+    sendObsPlayerOrder(selectedPlayers);
 }
 
 
@@ -642,6 +771,7 @@ async function populatePopup() {
     await notifyRuntime("participant_list", {
         action: "participant_list",
         participants: participantNames.map(p => p.name),
+        playerModeOverrides: { ...participantModeOverrides }
     });
 }
 

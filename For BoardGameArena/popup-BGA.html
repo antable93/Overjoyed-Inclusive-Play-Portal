@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>BGA Participants</title>
+	<style>
+		body {
+			margin: 0;
+			padding: 12px;
+			min-width: 240px;
+			background: #111;
+			color: #f5f5f5;
+			font: 14px/1.4 Consolas, Monaco, monospace;
+		}
+
+		h1 {
+			margin: 0 0 10px;
+			font-size: 15px;
+		}
+
+		#status {
+			margin: 0 0 10px;
+			color: #9ecbff;
+			font-size: 12px;
+		}
+
+		ul {
+			margin: 0;
+			padding: 0;
+			list-style: none;
+			display: flex;
+			flex-direction: column;
+			gap: 6px;
+		}
+
+		li {
+			padding: 8px 10px;
+			border: 1px solid #2d2d2d;
+			border-radius: 6px;
+			background: #1a1a1a;
+		}
+
+		li.active {
+			border-color: #5fb36a;
+			background: #162317;
+			color: #c8f7ce;
+		}
+
+		.empty {
+			color: #9a9a9a;
+		}
+	</style>
+</head>
+<body>
+	<h1>Participants</h1>
+	<p id="status">Waiting for participant list...</p>
+	<ul id="participantList">
+		<li class="empty">No participants yet.</li>
+	</ul>
+
+	<script>
+		const listElement = document.getElementById("participantList");
+		const statusElement = document.getElementById("status");
+
+		function renderParticipantList(message) {
+			const participants = Array.isArray(message?.participants) ? message.participants : [];
+			const activeParticipantName = typeof message?.activeParticipantName === "string"
+				? message.activeParticipantName
+				: "";
+
+			statusElement.textContent = activeParticipantName
+				? `Current control: ${activeParticipantName}`
+				: "No participant currently has control.";
+
+			listElement.innerHTML = "";
+
+			if (!participants.length) {
+				const emptyItem = document.createElement("li");
+				emptyItem.className = "empty";
+				emptyItem.textContent = "No participants yet.";
+				listElement.appendChild(emptyItem);
+				return;
+			}
+
+			for (const participantName of participants) {
+				const item = document.createElement("li");
+				item.textContent = participantName;
+
+				if (participantName === activeParticipantName) {
+					item.classList.add("active");
+				}
+
+				listElement.appendChild(item);
+			}
+		}
+
+		browser.runtime.onMessage.addListener((message) => {
+			if (message && message.action === "participant_list") {
+				renderParticipantList(message);
+			}
+		});
+
+		browser.runtime.sendMessage({ action: "popup_ready" }).then((message) => {
+			if (message && message.action === "participant_list") {
+				renderParticipantList(message);
+			}
+		}).catch((error) => {
+			statusElement.textContent = "Failed to load participant list.";
+		});
+	</script>
+</body>
+</html>

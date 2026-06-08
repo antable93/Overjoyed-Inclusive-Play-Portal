@@ -443,6 +443,7 @@ h3 {
 }
 
 body.is-phone #startButton {
+  display: none !important;
   padding: 8px 12px;
   font-size: 11px;
   border-width: 1px;
@@ -1022,7 +1023,11 @@ function getZoomScale(el) {
   };
 }
 
-document.getElementById("closePopup").addEventListener("click", async () => {
+document.getElementById("closePopup").addEventListener("pointerup", async () => {
+  if (isPhone) {
+    return;
+  }
+
   await handleClosePopupAction();
 });
 
@@ -1158,6 +1163,11 @@ function suppressTouchFocus(element) {
   element.setAttribute("tabindex", "-1");
 
   const preventFocus = (event) => {
+    const isTouchEvent = event.type.startsWith("touch");
+    if ((isPhone && !isTouchEvent) || (!isPhone && isTouchEvent)) {
+      return;
+    }
+
     event.preventDefault();
     blurActiveElement();
   };
@@ -1172,6 +1182,7 @@ let overlayButtonsVisible = true;
 let settingsPanelOpen = false;
 let phoneTutorialDismissed = false;
 let tutorialSingleRun = false;
+let resumePhoneTrackingAfterTutorial = false;
 let isAwaitingTurnPopup = false;
 
 function setSettingsPanelOpen(shouldOpen) {
@@ -1220,9 +1231,38 @@ function syncModeOverrideCheckboxes() {
   forcePhoneModeCheckbox.checked = modeOverride === "phone";
 }
 
+function handleSettingsToggle(event) {
+  event.stopPropagation();
+  setSettingsPanelOpen(!settingsPanelOpen);
+  blurActiveElement();
+}
+
+function handleTutorialToggle(event) {
+  event.stopPropagation();
+  if (!isPhone || isAwaitingTurnPopup || !playerNum) {
+    return;
+  }
+
+  if (tracking) {
+    resumePhoneTrackingAfterTutorial = true;
+    tracking = false;
+    leftDown = false;
+    rightDown = false;
+    clearHoldTimer();
+    sendState(true);
+  } else {
+    resumePhoneTrackingAfterTutorial = false;
+  }
+
+  tutorialSingleRun = true;
+  startTutorial(true);
+  blurActiveElement();
+}
+
 function refreshModeOverrideState() {
   const previousIsPhone = isPhone;
   isPhone = resolveIsPhoneMode();
+  syncInputModeStyles();
 
   if (lastLogicalViewport) {
     applyPopupViewport(lastLogicalViewport);
@@ -1262,22 +1302,40 @@ forcePhoneModeCheckbox.addEventListener("change", () => {
 
 syncModeOverrideCheckboxes();
 
-settingsButton.addEventListener("click", (event) => {
-  event.stopPropagation();
-  setSettingsPanelOpen(!settingsPanelOpen);
-  blurActiveElement();
-});
-
-tutorialButton.addEventListener("click", (event) => {
-  event.stopPropagation();
-  if (!isPhone || tracking) {
+settingsButton.addEventListener("pointerup", (event) => {
+  if (isPhone) {
     return;
   }
 
-  tutorialSingleRun = true;
-  startTutorial(true);
-  blurActiveElement();
+  event.preventDefault();
+  handleSettingsToggle(event);
 });
+tutorialButton.addEventListener("pointerup", (event) => {
+  if (isPhone) {
+    return;
+  }
+
+  event.preventDefault();
+  handleTutorialToggle(event);
+});
+
+settingsButton.addEventListener("touchend", (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  event.preventDefault();
+  handleSettingsToggle(event);
+}, { passive: false });
+
+tutorialButton.addEventListener("touchend", (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  event.preventDefault();
+  handleTutorialToggle(event);
+}, { passive: false });
 
 settingsPanel.addEventListener("click", (event) => {
   event.stopPropagation();
@@ -1309,7 +1367,7 @@ let dragStartY = 0;
 let padX = 0;
 let padY = 0;
 
-dragButton.addEventListener("pointerdown", () => {
+function toggleDragEnabled() {
   dragEnabled = !dragEnabled;
 
   dragButton.classList.toggle("active", dragEnabled);
@@ -1320,6 +1378,24 @@ dragButton.addEventListener("pointerdown", () => {
   if (!dragEnabled) {
     setSettingsPanelOpen(false);
   }
+}
+
+dragButton.addEventListener("pointerdown", (event) => {
+  if (isPhone) {
+    return;
+  }
+
+  event.preventDefault();
+  toggleDragEnabled();
+});
+
+dragButton.addEventListener("touchend", (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  event.preventDefault();
+  toggleDragEnabled();
 });
 
 function startDrag(x, y) {
@@ -1339,22 +1415,33 @@ function endDrag() {
   draggingPad = false;
 }
 
-// Mouse
-document.addEventListener("mousedown", (e) => {
+// Desktop pointer drag
+document.addEventListener("pointerdown", (e) => {
+  if (isPhone) return;
   if (!dragEnabled) return;
   if (!gamepad.contains(e.target)) return;
   startDrag(e.clientX, e.clientY);
 });
 
-document.addEventListener("mousemove", (e) => {
+document.addEventListener("pointermove", (e) => {
+  if (isPhone) return;
   if (!dragEnabled) return;
   doDrag(e.clientX, e.clientY);
 });
 
-document.addEventListener("mouseup", endDrag);
+document.addEventListener("pointerup", () => {
+  if (isPhone) return;
+  endDrag();
+});
 
-// Touch
+document.addEventListener("pointercancel", () => {
+  if (isPhone) return;
+  endDrag();
+});
+
+// Phone touch drag
 document.addEventListener("touchstart", (e) => {
+  if (!isPhone) return;
   if (!dragEnabled) return;
   if (!gamepad.contains(e.target)) return;
   const t = e.touches[0];
@@ -1362,13 +1449,17 @@ document.addEventListener("touchstart", (e) => {
 }, { passive: false });
 
 document.addEventListener("touchmove", (e) => {
+  if (!isPhone) return;
   if (!dragEnabled) return;
   const t = e.touches[0];
   doDrag(t.clientX, t.clientY);
   e.preventDefault();
 }, { passive: false });
 
-document.addEventListener("touchend", endDrag);
+document.addEventListener("touchend", () => {
+  if (!isPhone) return;
+  endDrag();
+});
 
   const square = document.getElementById('cursorSquare');
   const title = document.getElementById('title');
@@ -1422,6 +1513,8 @@ function getDefaultStartAnchor() {
   let isDragging = false;
   let lastTouchClientX = null;
   let lastTouchClientY = null;
+  let activeSteerTouchId = null;
+  let activeTapTouchId = null;
   let lastTapAt = 0;
   let doubleTapActive = false;
   let holdTimer = null;
@@ -1473,9 +1566,6 @@ function setAwaitingTurnState(isAwaitingTurn) {
   }
 
   ensureVideoBackdrop(VDO_BACKDROP_URL);
-  if (isPhone && playerNum !== '') {
-    startPhoneTrackingImmediately();
-  }
 }
 
 function teardownVideoBackdrop() {
@@ -1505,6 +1595,33 @@ function ensureVideoBackdrop(url = VDO_BACKDROP_URL) {
 
 browser.runtime.onMessage.addListener((message) => {
   if (!message || typeof message !== "object") {
+    return;
+  }
+
+  if (message.action === "force_mode_override") {
+    const targetName = typeof message.targetName === "string" ? message.targetName : "";
+    const normalizedTargetName = normalizeParticipantName(targetName);
+    const normalizedMyName = normalizeParticipantName(myName);
+
+    if (!normalizedTargetName || !normalizedMyName || normalizedTargetName !== normalizedMyName) {
+      return;
+    }
+
+    const requestedMode = String(message.mode ?? "").trim().toLowerCase();
+    if (requestedMode === "desktop") {
+      setModeOverride("desktop");
+      return;
+    }
+
+    if (requestedMode === "phone") {
+      setModeOverride("phone");
+      return;
+    }
+
+    if (requestedMode === "auto") {
+      setModeOverride(null);
+    }
+
     return;
   }
 
@@ -1548,9 +1665,7 @@ async function requestPlayerNumberFromBackground() {
     playerNum = String(response.playerNumber);
     setAwaitingTurnState(false);
 
-    if (isPhone) {
-      startPhoneTrackingImmediately();
-    } else if (!tracking) {
+    if (!tracking) {
       startTutorial();
     }
 
@@ -1647,51 +1762,105 @@ const dismissPhoneTutorialOnFirstInput = (event) => {
   syncSettingsControlsVisibility();
 };
 
-document.addEventListener("pointerdown", (event) => {
+document.addEventListener("touchstart", (event) => {
   dismissPhoneTutorialOnFirstInput(event);
 }, { capture: true, passive: true });
 
-document.addEventListener("mousedown", (event) => {
-  dismissPhoneTutorialOnFirstInput(event);
-}, { capture: true, passive: true });
-
-if (isPhone) {
-  document.addEventListener("touchstart", blurActiveElement, { passive: true });
-  document.documentElement.style.touchAction = "none";
-  document.body.style.touchAction = "none";
-
-  closePopupButton.addEventListener("touchend", async (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    blurActiveElement();
-    await handleClosePopupAction();
-  }, { passive: false });
-
-  const suppressPhoneGesture = (event) => {
-    if (event.cancelable) {
-      event.preventDefault();
-    }
-    blurActiveElement();
-  };
-
-  const suppressPhoneFocus = (event) => {
-    if (event.cancelable) {
-      event.preventDefault();
-    }
-
-    if (event.target instanceof HTMLElement) {
-      event.target.blur();
-    }
-
-    blurActiveElement();
-  };
-
-  document.addEventListener("touchmove", suppressPhoneGesture, { passive: false, capture: true });
-  document.addEventListener("touchend", suppressPhoneGesture, { passive: false, capture: true });
-  document.addEventListener("touchcancel", suppressPhoneGesture, { passive: false, capture: true });
-  document.addEventListener("click", suppressPhoneFocus, { passive: false, capture: true });
-  document.addEventListener("focusin", suppressPhoneFocus, { passive: false, capture: true });
+function syncInputModeStyles() {
+  const touchActionValue = isPhone ? "none" : "";
+  document.documentElement.style.touchAction = touchActionValue;
+  document.body.style.touchAction = touchActionValue;
 }
+
+syncInputModeStyles();
+
+document.addEventListener("touchstart", () => {
+  if (!isPhone) {
+    return;
+  }
+
+  blurActiveElement();
+}, { passive: true });
+
+const isOverlayControlElement = (target) => {
+  return target instanceof Element && Boolean(
+    target.closest("#settingsButton, #tutorialButton, #closePopup, #settingsPanel, #settingsPanel button, #settingsPanel input, #settingsPanel label")
+  );
+};
+
+closePopupButton.addEventListener("touchend", async (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+  blurActiveElement();
+  await handleClosePopupAction();
+}, { passive: false });
+
+const suppressPhoneGesture = (event) => {
+  if (isOverlayControlElement(event.target)) {
+    return;
+  }
+
+  if (event.cancelable) {
+    event.preventDefault();
+  }
+  blurActiveElement();
+};
+
+const suppressPhoneFocus = (event) => {
+  if (isOverlayControlElement(event.target)) {
+    return;
+  }
+
+  if (event.cancelable) {
+    event.preventDefault();
+  }
+
+  if (event.target instanceof HTMLElement) {
+    event.target.blur();
+  }
+
+  blurActiveElement();
+};
+
+document.addEventListener("touchmove", (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  suppressPhoneGesture(event);
+}, { passive: false, capture: true });
+document.addEventListener("touchend", (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  suppressPhoneGesture(event);
+}, { passive: false, capture: true });
+document.addEventListener("touchcancel", (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  suppressPhoneGesture(event);
+}, { passive: false, capture: true });
+document.addEventListener("click", (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  suppressPhoneFocus(event);
+}, { passive: false, capture: true });
+document.addEventListener("focusin", (event) => {
+  if (!isPhone) {
+    return;
+  }
+
+  suppressPhoneFocus(event);
+}, { passive: false, capture: true });
 
     if (window.isOverjoyedDeadzoneEnabled("lowerDZ")) {
       lowerDZ.classList.add("permaHighlight");
@@ -1942,6 +2111,7 @@ function startPhoneTrackingImmediately() {
     return;
   }
 
+  resumePhoneTrackingAfterTutorial = false;
   stopTutorial();
   setSettingsPanelOpen(false);
   ensureVideoBackdrop();
@@ -2006,29 +2176,75 @@ if (!isPhone) {
 sendState(true);
 };
 
-if (isPhone) {
-  startButton.addEventListener("touchend", (e) => {
-    e.preventDefault();
-    start();
-  }, { passive: false });
+startButton.addEventListener("touchend", (e) => {
+  if (!isPhone) {
+    return;
+  }
 
-  startButton.addEventListener("pointerup", (e) => {
-    e.preventDefault();
-    start();
-  });
-} else {
-  startButton.addEventListener("click", start);
-}
+  e.preventDefault();
+  start();
+}, { passive: false });
+
+startButton.addEventListener("pointerup", (e) => {
+  if (isPhone) {
+    return;
+  }
+
+  e.preventDefault();
+  start();
+});
 
 if (exitHoldTarget) {
-  exitHoldTarget.addEventListener("mouseenter", startExitLabelHover);
-  exitHoldTarget.addEventListener("mouseleave", stopExitLabelHover);
-  exitHoldTarget.addEventListener("mousedown", startExitLabelHold);
-  exitHoldTarget.addEventListener("mouseup", stopExitLabelHold);
-  exitHoldTarget.addEventListener("mouseleave", stopExitLabelHold);
-  exitHoldTarget.addEventListener("touchstart", startExitLabelHold, { passive: false });
-  exitHoldTarget.addEventListener("touchend", stopExitLabelHold, { passive: false });
-  exitHoldTarget.addEventListener("touchcancel", stopExitLabelHold, { passive: false });
+  exitHoldTarget.addEventListener("pointerenter", (event) => {
+    if (isPhone) {
+      return;
+    }
+
+    startExitLabelHover(event);
+  });
+  exitHoldTarget.addEventListener("pointerleave", (event) => {
+    if (isPhone) {
+      return;
+    }
+
+    stopExitLabelHover(event);
+    stopExitLabelHold(event);
+  });
+  exitHoldTarget.addEventListener("pointerdown", (event) => {
+    if (isPhone) {
+      return;
+    }
+
+    startExitLabelHold(event);
+  });
+  exitHoldTarget.addEventListener("pointerup", (event) => {
+    if (isPhone) {
+      return;
+    }
+
+    stopExitLabelHold(event);
+  });
+  exitHoldTarget.addEventListener("touchstart", (event) => {
+    if (!isPhone) {
+      return;
+    }
+
+    startExitLabelHold(event);
+  }, { passive: false });
+  exitHoldTarget.addEventListener("touchend", (event) => {
+    if (!isPhone) {
+      return;
+    }
+
+    stopExitLabelHold(event);
+  }, { passive: false });
+  exitHoldTarget.addEventListener("touchcancel", (event) => {
+    if (!isPhone) {
+      return;
+    }
+
+    stopExitLabelHold(event);
+  }, { passive: false });
 }
 
 
@@ -2164,6 +2380,14 @@ function glowOff() {
     lastTouchClientY = null;
   };
 
+  const getTouchByIdentifier = (touchList, touchId) => {
+    if (touchId == null) {
+      return null;
+    }
+
+    return Array.from(touchList).find((touch) => touch.identifier === touchId) || null;
+  };
+
   const isPhoneDoubleTap = (event) => {
     if (!isPhone || event.touches.length !== 1) {
       lastTapAt = 0;
@@ -2187,26 +2411,34 @@ function glowOff() {
     sendState();
   }
 
-if(!isPhone){
+document.addEventListener('contextmenu', (e) => {
+  if (isPhone) {
+    return;
+  }
 
-      document.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-      });
+  e.preventDefault();
+});
 
-      document.addEventListener('mousedown', (e) => {
-            glowOn();
-            if (!tracking) return;
-        checkZones();
-        setButtonState(e.button, true);
-        });
+document.addEventListener('pointerdown', (e) => {
+  if (isPhone) {
+    return;
+  }
 
-    document.addEventListener('mouseup', (e) => {
-            glowOff();
-            if (!tracking) return;
-      setButtonState(e.button, false);
-        });
+  glowOn();
+  if (!tracking) return;
+  checkZones();
+  setButtonState(e.button, true);
+});
 
-    }
+document.addEventListener('pointerup', (e) => {
+  if (isPhone) {
+    return;
+  }
+
+  glowOff();
+  if (!tracking) return;
+  setButtonState(e.button, false);
+});
 
 const setHighlight = (id) => {
   if (document.body.classList.contains("tutorial-playing")) {
@@ -2455,96 +2687,169 @@ const constrainToEnabledQuadrants = (previousX = squareX, previousY = squareY) =
   }
 
     // ---------------- Pointer Lock ----------------
-    if (!isPhone) {
+document.addEventListener("pointermove", (e) => {
+  if (isPhone) {
+    return;
+  }
 
-document.addEventListener("mousemove", (e) => {
-    if (document.pointerLockElement === gamepad) {
-
-        const scale = getZoomScale(gamepad);
-  let dx = e.movementX * scale.x * pointerLockSensitivity;
-  let dy = e.movementY * scale.y * pointerLockSensitivity;
+  if (document.pointerLockElement === gamepad) {
+    const scale = getZoomScale(gamepad);
+    const dx = e.movementX * scale.x * pointerLockSensitivity;
+    const dy = e.movementY * scale.y * pointerLockSensitivity;
 
     moveCursorByDelta(dx, dy);
-    } else {
-        const rect = gamepad.getBoundingClientRect();
+  } else {
+    const rect = gamepad.getBoundingClientRect();
+    const scale = getZoomScale(gamepad);
+    const nextX = (e.clientX - rect.left) * scale.x;
+    const nextY = (e.clientY - rect.top)  * scale.y;
 
-        const scale = getZoomScale(gamepad);
-const nextX = (e.clientX - rect.left) * scale.x;
-const nextY = (e.clientY - rect.top)  * scale.y;
+    moveCursorToPoint(nextX, nextY);
+    return;
+  }
+});
 
-      moveCursorToPoint(nextX, nextY);
+  // ---------------- Touch support ----------------
+document.addEventListener('touchstart', (e) => {
+    if (!isPhone) return;
+    if (dragEnabled) return;
+
+    if (isAwaitingTurnPopup || playerNum === '') {
+      e.preventDefault();
       return;
     }
 
-});
-}
-
-  // ---------------- Touch support ----------------
-if (isPhone) {
-  document.addEventListener('touchstart', (e) => {
-    if (dragEnabled) return;
     glowOn();
-    if (!tracking) return;
+
+    const changedTouches = Array.from(e.changedTouches);
+    const primaryTouch = changedTouches[0] || null;
+
+    if (activeSteerTouchId == null && primaryTouch) {
+      activeSteerTouchId = primaryTouch.identifier;
+      beginTouchCursor(primaryTouch.clientX, primaryTouch.clientY);
+    }
+
+    for (const touch of changedTouches) {
+      if (touch.identifier === activeSteerTouchId) {
+        continue;
+      }
+
+      activeTapTouchId = touch.identifier;
+      const now = performance.now();
+      if (now - lastTapAt <= 300) {
+        doubleTapActive = true;
+        setButtonState(0, true);
+        lastTapAt = 0;
+      }
+      break;
+    }
+
     isDragging = true;
     rightDown = false;
-    const touch = e.touches[0];
-    if (touch) {
-      beginTouchCursor(touch.clientX, touch.clientY);
-    }
+
     checkZones();
 
-    if (isPhoneDoubleTap(e)) {
-      doubleTapActive = true;
-      setButtonState(0, true);
-    }
-
     e.preventDefault();
   }, {passive:false});
-  document.addEventListener('touchend', (e) => {
+document.addEventListener('touchend', (e) => {
+    if (!isPhone) return;
     if (dragEnabled) return;
-    glowOff();
-    isDragging = false;
     rightDown = false;
 
-    if (doubleTapActive) {
-      setButtonState(0, false);
-      doubleTapActive = false;
+    for (const touch of Array.from(e.changedTouches)) {
+      if (touch.identifier === activeSteerTouchId) {
+        activeSteerTouchId = null;
+        if (e.touches.length === 0) {
+          maybeSnapNorthOnTouchRelease();
+        }
+        endTouchCursor();
+      } else if (touch.identifier === activeTapTouchId) {
+        if (doubleTapActive) {
+          setButtonState(0, false);
+          doubleTapActive = false;
+        } else {
+          lastTapAt = performance.now();
+        }
+
+        activeTapTouchId = null;
+      }
     }
 
     if (e.touches.length === 0) {
       maybeSnapNorthOnTouchRelease();
     }
 
-    endTouchCursor();
+    isDragging = e.touches.length > 0;
+    if (!isDragging) {
+      glowOff();
+    }
+
     e.preventDefault();
   }, {passive:false});
-  document.addEventListener('touchcancel', (e) => {
+document.addEventListener('touchcancel', (e) => {
+    if (!isPhone) return;
     if (dragEnabled) return;
-    glowOff();
-    isDragging = false;
     rightDown = false;
 
-    if (doubleTapActive) {
-      setButtonState(0, false);
-      doubleTapActive = false;
+    for (const touch of Array.from(e.changedTouches)) {
+      if (touch.identifier === activeSteerTouchId) {
+        activeSteerTouchId = null;
+        if (e.touches.length === 0) {
+          maybeSnapNorthOnTouchRelease();
+        }
+        endTouchCursor();
+      } else if (touch.identifier === activeTapTouchId) {
+        if (doubleTapActive) {
+          setButtonState(0, false);
+          doubleTapActive = false;
+        }
+
+        activeTapTouchId = null;
+        lastTapAt = 0;
+      }
     }
 
     if (e.touches.length === 0) {
       maybeSnapNorthOnTouchRelease();
     }
 
-    endTouchCursor();
+    isDragging = e.touches.length > 0;
+    if (!isDragging) {
+      glowOff();
+    }
+
     e.preventDefault();
   }, {passive:false});
-  document.addEventListener('touchmove', (e) => {
-    if (dragEnabled || !isDragging || !tracking) return;
-    const touch = e.touches[0];
+document.addEventListener('touchmove', (e) => {
+    if (!isPhone) return;
+    if (dragEnabled || !isDragging) return;
+    const touch = getTouchByIdentifier(e.touches, activeSteerTouchId);
     if (!touch) return;
+
+    if (!tracking && !isAwaitingTurnPopup && playerNum !== '') {
+      if (lastTouchClientX == null || lastTouchClientY == null) {
+        beginTouchCursor(touch.clientX, touch.clientY);
+      } else {
+        const scale = getZoomScale(gamepad);
+        const deltaX = (touch.clientX - lastTouchClientX) * scale.x;
+        const deltaY = (touch.clientY - lastTouchClientY) * scale.y;
+        const movedDistance = Math.hypot(deltaX, deltaY);
+
+        if (movedDistance >= 1) {
+          startPhoneTrackingImmediately();
+        }
+      }
+    }
+
+    if (!tracking) {
+      beginTouchCursor(touch.clientX, touch.clientY);
+      e.preventDefault();
+      return;
+    }
 
     updateTouchCursor(touch.clientX, touch.clientY);
     e.preventDefault();
   }, {passive:false});
-}
 
   window.addEventListener('blur', () => {
     leftDown = false;
@@ -2894,6 +3199,14 @@ if (isPhone) {
     syncSettingsControlsVisibility();
     tutorialUnderlayEl.classList.add("hidden");
     if (tutorialOverlayEl) tutorialOverlayEl.classList.add("hidden");
+
+    if (resumePhoneTrackingAfterTutorial) {
+      const shouldResumePhoneTracking = isPhone && !isAwaitingTurnPopup && playerNum !== '';
+      resumePhoneTrackingAfterTutorial = false;
+      if (shouldResumePhoneTracking) {
+        startPhoneTrackingImmediately();
+      }
+    }
   }
 };
 
