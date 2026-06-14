@@ -71,6 +71,57 @@ body.awaiting-turn #gamepad {
   z-index: 0;
 }
 
+#obsPlayerOrderPanel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(92dvw, 760px);
+  max-height: min(88dvh, 760px);
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px;
+  border: 1px solid #00a7d1;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  z-index: 5;
+  box-sizing: border-box;
+  font-family: sans-serif;
+}
+
+#obsPlayerOrderTitle {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(18px, 3.6vmin, 30px);
+}
+
+#obsPlayerOrderList {
+  margin: 0;
+  padding-left: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: clamp(16px, 3.2vmin, 28px);
+  line-height: 1.3;
+}
+
+#obsPlayerOrderEmpty {
+  margin: 0;
+  text-align: center;
+  color: #9ad5e6;
+  font-size: clamp(14px, 2.8vmin, 22px);
+}
+
+body.obs-participant #vdoBackdrop {
+  display: none;
+}
+
+body.obs-participant #obsPlayerOrderPanel {
+  display: flex;
+}
+
 body.is-phone,
 body.is-narrow, body.is-phone #vdoBackdrop,
 body.is-narrow #vdoBackdrop {
@@ -616,6 +667,12 @@ body.tutorial-playing #cursorSquare {
   allow="autoplay; fullscreen; camera; microphone; display-capture"
   referrerpolicy="no-referrer"
 ></iframe>
+
+<section id="obsPlayerOrderPanel" aria-live="polite" aria-label="Player order for OBS">
+  <h2 id="obsPlayerOrderTitle">Player Order</h2>
+  <p id="obsPlayerOrderEmpty">Waiting for host to choose players...</p>
+  <ol id="obsPlayerOrderList"></ol>
+</section>
 
 <div id="gamepad">
 
@@ -1184,6 +1241,10 @@ let phoneTutorialDismissed = false;
 let tutorialSingleRun = false;
 let resumePhoneTrackingAfterTutorial = false;
 let isAwaitingTurnPopup = false;
+let startButtonPointerDownArmed = false;
+let startButtonUnlockCooldownUntil = 0;
+
+const START_BUTTON_UNLOCK_COOLDOWN_MS = 350;
 
 function setSettingsPanelOpen(shouldOpen) {
   settingsPanelOpen = shouldOpen;
@@ -1531,11 +1592,15 @@ const startButton = document.getElementById("startButton");
 const exitHoldTarget = document.querySelector("#exitLabelGroup .exitHoldTarget");
 const closePopupButton = document.getElementById("closePopup");
 const vdoBackdrop = document.getElementById("vdoBackdrop");
+const obsPlayerOrderPanel = document.getElementById("obsPlayerOrderPanel");
+const obsPlayerOrderList = document.getElementById("obsPlayerOrderList");
+const obsPlayerOrderEmpty = document.getElementById("obsPlayerOrderEmpty");
 const VDO_BACKDROP_URL = "https://vdo.ninja/?view=MMmDSRAo&quality=0&videobitrate=6000&scale=100&framerate=60&noaudio&nocontrols";
 const VDO_AWAITING_TURN_URL = "https://vdo.ninja/?view=EApduD5&videobitrate=10000&proaudio&quality=0&noaudio&nocontrols";
 
 let myName = '';
 let myNameRetryTimer = null;
+let latestSelectedPlayers = [];
 
 function stopMyNameRetry() {
   if (!myNameRetryTimer) {
@@ -1546,11 +1611,57 @@ function stopMyNameRetry() {
   myNameRetryTimer = null;
 }
 
+function isObsParticipantName(name = myName) {
+  return normalizeParticipantName(name) === "obs";
+}
+
+function renderObsPlayerOrder() {
+  if (!obsPlayerOrderList || !obsPlayerOrderEmpty) {
+    return;
+  }
+
+  obsPlayerOrderList.innerHTML = "";
+
+  if (!latestSelectedPlayers.length) {
+    obsPlayerOrderEmpty.style.display = "block";
+    return;
+  }
+
+  obsPlayerOrderEmpty.style.display = "none";
+
+  latestSelectedPlayers.forEach((name) => {
+    const item = document.createElement("li");
+    item.textContent = String(name || "").trim();
+    obsPlayerOrderList.appendChild(item);
+  });
+}
+
+function setSelectedPlayers(selectedPlayers = []) {
+  latestSelectedPlayers = Array.isArray(selectedPlayers)
+    ? selectedPlayers.map((name) => String(name || "").trim()).filter(Boolean)
+    : [];
+
+  renderObsPlayerOrder();
+}
+
+function syncObsParticipantView() {
+  const isObs = isObsParticipantName();
+  document.body.classList.toggle("obs-participant", isObs);
+  document.documentElement.style.backgroundColor = isObs ? "#128a2e" : "black";
+  document.body.style.backgroundColor = isObs ? "#128a2e" : "";
+
+  if (isObs) {
+    renderObsPlayerOrder();
+  }
+}
+
 function setAwaitingTurnState(isAwaitingTurn) {
-  const shouldHideUi = isAwaitingTurn && !isHostParticipantName();
+  const isObsParticipant = isObsParticipantName();
+  const shouldHideUi = (isAwaitingTurn && !isHostParticipantName()) || isObsParticipant;
   isAwaitingTurnPopup = isAwaitingTurn;
 
   document.body.classList.toggle("awaiting-turn", shouldHideUi);
+  syncObsParticipantView();
   syncSettingsControlsVisibility();
 
   if (isAwaitingTurnPopup && document.body.classList.contains("tutorial-playing")) {
@@ -1559,7 +1670,12 @@ function setAwaitingTurnState(isAwaitingTurn) {
 
   if (shouldHideUi) {
     tracking = false;
-    ensureVideoBackdrop(VDO_AWAITING_TURN_URL);
+    if (isObsParticipant) {
+      teardownVideoBackdrop();
+      renderObsPlayerOrder();
+    } else {
+      ensureVideoBackdrop(VDO_AWAITING_TURN_URL);
+    }
     labelGroup.style.visibility = "hidden";
     exitLabelOverlay.style.visibility = "hidden";
     return;
@@ -1632,6 +1748,13 @@ browser.runtime.onMessage.addListener((message) => {
   }
 
   if (message.action === "player_order_updated") {
+    setSelectedPlayers(message.selectedPlayers);
+
+    if (isObsParticipantName()) {
+      setAwaitingTurnState(true);
+      return;
+    }
+
     playerNum = "";
     lastSentPayload = "";
     setAwaitingTurnState(true);
@@ -1639,7 +1762,25 @@ browser.runtime.onMessage.addListener((message) => {
     return;
   }
 
+  if (message.action === "participant_list") {
+    setSelectedPlayers(message.selectedPlayers);
+
+    if (!isObsParticipantName()) {
+      playerNum = "";
+      lastSentPayload = "";
+      setAwaitingTurnState(true);
+      ensurePlayerNumber();
+    }
+
+    return;
+  }
+
   if (message.action === "players_paused") {
+    if (!isHostParticipantName()) {
+      setAwaitingTurnState(true);
+      return;
+    }
+
     teardownVideoBackdrop();
     browser.browserAction.closePopup();
   }
@@ -1710,6 +1851,10 @@ function isHostParticipantName(name = myName) {
 }
 
 async function exitSessionWindow() {
+  if (!isHostParticipantName()) {
+    return;
+  }
+
   await browser.runtime.sendMessage({ action: "end_session" }).catch((err) => {
     console.error("Failed to request Google redirect:", err);
   });
@@ -1718,6 +1863,10 @@ async function exitSessionWindow() {
 }
 
 async function handleClosePopupAction() {
+  if (!isHostParticipantName()) {
+    return;
+  }
+
   if (document.pointerLockElement && !isPhone) {
     document.exitPointerLock();
   }
@@ -1877,9 +2026,14 @@ async function getMyName() {
         }
 
         myName = resolvedName;
-        ensurePlayerNumber();
+        if (!isObsParticipantName(resolvedName)) {
+          ensurePlayerNumber();
+        } else {
+          setAwaitingTurnState(true);
+        }
         console.log("Current participant name:", myName);
         syncCloseButtonVisibility();
+        syncObsParticipantView();
         stopMyNameRetry();
         return true;
     } catch (err) {
@@ -2185,13 +2339,33 @@ startButton.addEventListener("touchend", (e) => {
   start();
 }, { passive: false });
 
+startButton.addEventListener("pointerdown", (e) => {
+  if (isPhone) {
+    return;
+  }
+
+  e.preventDefault();
+  startButtonPointerDownArmed = performance.now() >= startButtonUnlockCooldownUntil;
+});
+
 startButton.addEventListener("pointerup", (e) => {
   if (isPhone) {
     return;
   }
 
   e.preventDefault();
+  const isInUnlockCooldown = performance.now() < startButtonUnlockCooldownUntil;
+  if (!startButtonPointerDownArmed || isInUnlockCooldown) {
+    startButtonPointerDownArmed = false;
+    return;
+  }
+
+  startButtonPointerDownArmed = false;
   start();
+});
+
+startButton.addEventListener("pointerleave", () => {
+  startButtonPointerDownArmed = false;
 });
 
 if (exitHoldTarget) {
@@ -2260,6 +2434,8 @@ document.addEventListener('pointerlockchange', () => {
 
   }
 else {
+  startButtonPointerDownArmed = false;
+  startButtonUnlockCooldownUntil = performance.now() + START_BUTTON_UNLOCK_COOLDOWN_MS;
   setOverlayButtonsVisible(true);
   scheduleTutorialAfterUnlock();
 }

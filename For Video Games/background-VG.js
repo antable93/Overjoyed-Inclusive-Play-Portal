@@ -8,6 +8,7 @@ let participantModeOverrides = {};
 let latestNewtabViewport = null;
 
 const HOST_NAME = "anthony at jett foundation";
+const OBS_PARTICIPANT_NAME = "obs";
 const POPUP_REOPEN_DELAY = 150;
 
 const SOCKET_CONFIGS = [
@@ -15,11 +16,18 @@ const SOCKET_CONFIGS = [
   ];
 
 const RECONNECT_DELAY = 2000;
+const OBS_WS_URL = "ws://192.168.1.79:4455";
+const OBS_RECONNECT_DELAY = 2000;
+const OBS_CUSTOM_EVENT_NAME = "webfuse_player_order";
 
 const sockets = {};
 const connected = {};
 const reconnectTimers = {};
 const pendingMessages = {};
+let obsSocket = null;
+let obsIdentified = false;
+let obsReconnectTimer = null;
+const pendingObsPlayerOrderEvents = [];
 
 function flushPendingMessages(name) {
     const socket = sockets[name];
@@ -47,7 +55,22 @@ function connectWebSocket(name, url) {
     console.log(`[${name}] Connecting…`);
     connected[name] = false;
 
-    const socket = new WebSocket(url);
+    let socket;
+    try {
+        socket = new WebSocket(url);
+    } catch (error) {
+        console.error(`[${name}] Failed to create WebSocket for ${url}`, error);
+
+        if (!reconnectTimers[name]) {
+            reconnectTimers[name] = setTimeout(() => {
+                reconnectTimers[name] = null;
+                connectWebSocket(name, url);
+            }, RECONNECT_DELAY);
+        }
+
+        return;
+    }
+
     sockets[name] = socket;
 
     socket.addEventListener("open", () => {
@@ -112,12 +135,122 @@ function sendSafe(name, message) {
     connectWebSocket(name, config.url);
 }
 
+function buildObsRequestId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+    }
+
+    return `req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function flushPendingObsPlayerOrderEvents() {
+    if (!obsSocket || obsSocket.readyState !== WebSocket.OPEN || !obsIdentified) {
+        return;
+    }
+
+    while (pendingObsPlayerOrderEvents.length) {
+        const eventPayload = pendingObsPlayerOrderEvents.shift();
+        const request = {
+            op: 6,
+            d: {
+                requestType: "BroadcastCustomEvent",
+                requestId: buildObsRequestId(),
+                requestData: {
+                    eventName: OBS_CUSTOM_EVENT_NAME,
+                    eventData: eventPayload
+                }
+            }
+        };
+
+        obsSocket.send(JSON.stringify(request));
+    }
+}
+
+function connectObsWebSocket() {
+    if (obsSocket && (obsSocket.readyState === WebSocket.OPEN || obsSocket.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
+
+    console.log(`[obs] Connecting to ${OBS_WS_URL}`);
+    obsIdentified = false;
+    obsSocket = new WebSocket(OBS_WS_URL);
+
+    obsSocket.addEventListener("open", () => {
+        console.log("[obs] Socket open");
+        if (obsReconnectTimer) {
+            clearTimeout(obsReconnectTimer);
+            obsReconnectTimer = null;
+        }
+    });
+
+    obsSocket.addEventListener("message", (event) => {
+        let message;
+        try {
+            message = JSON.parse(event.data);
+        } catch {
+            return;
+        }
+
+        if (!message || typeof message !== "object") {
+            return;
+        }
+
+        if (message.op === 0) {
+            // OBS Hello: no-password setup identifies without auth payload.
+            obsSocket.send(JSON.stringify({
+                op: 1,
+                d: {
+                    rpcVersion: 1,
+                    eventSubscriptions: 0
+                }
+            }));
+            return;
+        }
+
+        if (message.op === 2) {
+            obsIdentified = true;
+            console.log("[obs] Identified");
+            flushPendingObsPlayerOrderEvents();
+            return;
+        }
+
+        if (message.op === 7 && message.d && message.d.requestStatus && message.d.requestStatus.result === false) {
+            console.warn("[obs] Request failed:", message.d.requestStatus.comment || "unknown");
+        }
+    });
+
+    obsSocket.addEventListener("error", () => {
+        console.warn("[obs] WebSocket error (waiting for close)");
+    });
+
+    obsSocket.addEventListener("close", () => {
+        obsIdentified = false;
+        console.warn("[obs] Disconnected");
+
+        if (obsReconnectTimer) {
+            return;
+        }
+
+        obsReconnectTimer = setTimeout(() => {
+            obsReconnectTimer = null;
+            connectObsWebSocket();
+        }, OBS_RECONNECT_DELAY);
+    });
+}
+
 function sendObsPlayerOrder(order = []) {
-    sendSafe("socket1", JSON.stringify({
+    if (!isObsParticipant()) {
+        return;
+    }
+
+    pendingObsPlayerOrderEvents.push({
         type: "player_order",
         order: Array.isArray(order) ? order : [],
         ts: Date.now()
-    }));
+    });
+
+    connectObsWebSocket();
+    flushPendingObsPlayerOrderEvents();
 }
 
 
@@ -190,6 +323,10 @@ function isHost() {
     return normalizeParticipantName(myName) === HOST_NAME;
 }
 
+function isObsParticipant() {
+    return normalizeParticipantName(myName) === OBS_PARTICIPANT_NAME;
+}
+
 function notifyRuntime(action, data = {}) {
     return Promise.race([
         browser.runtime.sendMessage({ action, ...data }).catch(() => undefined),
@@ -250,6 +387,10 @@ function configureExtensionPopup() {
 }
 
 async function closeExtensionPopup() {
+    if (!isHost()) {
+        return;
+    }
+
     const popupController = getPopupController();
     if (!popupController || typeof popupController.closePopup !== "function") {
         return;
@@ -347,6 +488,7 @@ async function handleTurnChange(message, options = {}) {
     selectedPlayers = namesArray;
     console.log("Selected players updated:", selectedPlayers);
     await notifyRuntime("player_order_updated", { selectedPlayers: [...selectedPlayers] });
+    await populatePopup();
     sendObsPlayerOrder(selectedPlayers);
 
     if (!options.hostOnly || isHost()) {
@@ -654,7 +796,8 @@ browser.runtime.onMessage.addListener(async (message) => {
         return {
             action: "participant_list",
             participants: participantNames.map(p => p.name),
-            playerModeOverrides: { ...participantModeOverrides }
+            playerModeOverrides: { ...participantModeOverrides },
+            selectedPlayers: [...selectedPlayers]
         };
     }
 
@@ -754,10 +897,7 @@ async function updatePopupStatus() {
         participant => normalizeParticipantName(participant.name) === normalizeParticipantName(myName)
     );
 
-    await closeExtensionPopup();
-
     if (shouldOpen) {
-        await sleep(POPUP_REOPEN_DELAY);
         await openExtensionPopup();
     }
 }
@@ -771,7 +911,8 @@ async function populatePopup() {
     await notifyRuntime("participant_list", {
         action: "participant_list",
         participants: participantNames.map(p => p.name),
-        playerModeOverrides: { ...participantModeOverrides }
+        playerModeOverrides: { ...participantModeOverrides },
+        selectedPlayers: [...selectedPlayers]
     });
 }
 
