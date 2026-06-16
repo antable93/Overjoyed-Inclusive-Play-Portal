@@ -5,94 +5,236 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>BGA Participants</title>
 	<style>
+		:root {
+			--phone-side-gutter: 500px;
+		}
+
+		html,
 		body {
+			width: 100%;
+			height: 100dvh;
 			margin: 0;
-			padding: 12px;
-			min-width: 240px;
+		}
+
+		body {
+			padding: 0;
+			min-height: 100dvh;
 			background: #111;
 			color: #f5f5f5;
 			font: 14px/1.4 Consolas, Monaco, monospace;
+			display: block;
+			overflow: hidden;
+			box-sizing: border-box;
 		}
 
-		h1 {
-			margin: 0 0 10px;
-			font-size: 15px;
+		body.is-phone,
+		body.is-narrow {
+			width: calc(100% - var(--phone-side-gutter));
+			max-width: none;
 		}
 
-		#status {
-			margin: 0 0 10px;
-			color: #9ecbff;
-			font-size: 12px;
+		#closeButton {
+			position: fixed;
+			right: 16px;
+			bottom: 16px;
+			padding: 10px 14px;
+			border: 1px solid #5a5a5a;
+			border-radius: 8px;
+			background: rgba(15, 15, 15, 0.92);
+			color: #f5f5f5;
+			font: inherit;
+			cursor: pointer;
+			z-index: 10;
 		}
 
-		ul {
-			margin: 0;
-			padding: 0;
-			list-style: none;
-			display: flex;
-			flex-direction: column;
-			gap: 6px;
+		#closeButton[hidden] {
+			display: none;
 		}
 
-		li {
-			padding: 8px 10px;
-			border: 1px solid #2d2d2d;
-			border-radius: 6px;
-			background: #1a1a1a;
+		#revokeTabControlButton {
+			position: fixed;
+			right: 16px;
+			top: 16px;
+			padding: 10px 14px;
+			border: 1px solid #5a5a5a;
+			border-radius: 8px;
+			background: rgba(15, 15, 15, 0.92);
+			color: #f5f5f5;
+			font: inherit;
+			cursor: pointer;
+			z-index: 10;
 		}
 
-		li.active {
-			border-color: #5fb36a;
-			background: #162317;
-			color: #c8f7ce;
+		#revokeTabControlButton[hidden] {
+			display: none;
 		}
 
-		.empty {
-			color: #9a9a9a;
+		body.is-phone #closeButton,
+		body.is-narrow #closeButton,
+		body.is-phone #revokeTabControlButton,
+		body.is-narrow #revokeTabControlButton {
+			right: calc(var(--phone-side-gutter) + 16px);
+		}
+
+		#webfuseFrame {
+			width: 100%;
+			height: 100%;
+			min-height: 0;
+			border: 0;
+			border-radius: 0;
+			background: #000;
+			pointer-events: none;
 		}
 	</style>
 </head>
 <body>
-	<h1>Participants</h1>
-	<p id="status">Waiting for participant list...</p>
-	<ul id="participantList">
-		<li class="empty">No participants yet.</li>
-	</ul>
+	<iframe
+		id="webfuseFrame"
+		title="Webfuse BGA"
+		src="https://webfuse.com/+bga3/"
+		loading="eager"
+		referrerpolicy="no-referrer"
+	></iframe>
+
+	<button id="revokeTabControlButton" type="button" hidden>Revoke Tab Control</button>
+	<button id="closeButton" type="button" hidden>Close</button>
 
 	<script>
-		const listElement = document.getElementById("participantList");
-		const statusElement = document.getElementById("status");
+		const closeButton = document.getElementById("closeButton");
+		const revokeTabControlButton = document.getElementById("revokeTabControlButton");
+		const POPUP_GUTTER_WIDTH = 500;
+		const NARROW_LAYOUT_BREAKPOINT_PX = 900;
+		const HOST_PARTICIPANT_NAME = "anthony at jett foundation";
+		let popupViewerIsHost = false;
+		let popupViewerClientIndex = null;
+
+		function shouldAddPopupGutter(width, usePhoneLayout) {
+			return usePhoneLayout || width < NARROW_LAYOUT_BREAKPOINT_PX;
+		}
+
+		function getDeviceType() {
+			if (navigator.userAgentData) {
+				return navigator.userAgentData.mobile ? "mobile" : "desktop";
+			}
+
+			const userAgent = (navigator.userAgent || "").toLowerCase();
+			const platform = (navigator.platform || "").toLowerCase();
+			const maxTouchPoints = Number(navigator.maxTouchPoints || 0);
+			const hasCoarsePointer = window.matchMedia
+				? window.matchMedia("(pointer: coarse)").matches
+				: false;
+
+			if (/android|iphone|ipad|ipod|mobile|tablet|silk|kindle|playbook|bb10|mobi/.test(userAgent)) {
+				return "mobile";
+			}
+
+			if (platform.includes("mac") && maxTouchPoints > 1) {
+				return "mobile";
+			}
+
+			if (maxTouchPoints > 0 && hasCoarsePointer) {
+				return "mobile";
+			}
+
+			return "desktop";
+		}
+
+		function isPhoneLayout() {
+			return getDeviceType() === "mobile";
+		}
+
+		function getParticipantClientIndex(participant) {
+			const rawClientIndex = participant?.client_index ?? participant?.clientIndex ?? null;
+			return Number.isFinite(Number(rawClientIndex)) ? Number(rawClientIndex) : null;
+		}
+
+		function normalizeParticipantName(name) {
+			return typeof name === "string" ? name.trim().toLowerCase() : "";
+		}
+
+		function updateHostOnlyControls(isHost) {
+			popupViewerIsHost = isHost;
+			closeButton.hidden = !isHost;
+			revokeTabControlButton.hidden = !isHost;
+		}
+
+		async function refreshHostStatus() {
+			try {
+				if (!browser.webfuseSession || typeof browser.webfuseSession.getParticipants !== "function") {
+					return;
+				}
+
+				const participants = await browser.webfuseSession.getParticipants();
+				if (!Array.isArray(participants)) {
+					return;
+				}
+
+				const selfParticipant = participants.find((participant) => participant?.self === true) ?? null;
+				popupViewerClientIndex = getParticipantClientIndex(selfParticipant);
+				const hostParticipant = participants.find(
+					(participant) => normalizeParticipantName(participant?.name) === HOST_PARTICIPANT_NAME
+				) ?? participants.find((participant) => getParticipantClientIndex(participant) === 0) ?? null;
+				const isHost = Boolean(
+					selfParticipant
+					&& (
+						(hostParticipant && getParticipantClientIndex(selfParticipant) === getParticipantClientIndex(hostParticipant))
+						|| (!hostParticipant && getParticipantClientIndex(selfParticipant) === 0)
+					)
+				);
+
+				updateHostOnlyControls(isHost);
+			} catch (error) {
+				console.error("Failed to resolve popup host status", error);
+			}
+		}
+
+		function applyPopupViewport(popupSize) {
+			const usePhoneLayout = isPhoneLayout();
+			const useNarrowLayout = !usePhoneLayout && shouldAddPopupGutter(popupSize.width, usePhoneLayout);
+			document.body.classList.toggle("is-phone", usePhoneLayout);
+			document.body.classList.toggle("is-narrow", useNarrowLayout);
+
+			if (
+				browser.browserAction
+				&& typeof browser.browserAction.resizePopup === "function"
+			) {
+				browser.browserAction.resizePopup(
+					shouldAddPopupGutter(popupSize.width, usePhoneLayout)
+						? popupSize.width + POPUP_GUTTER_WIDTH
+						: popupSize.width,
+					popupSize.height
+				);
+			}
+		}
+
+		async function getRequestedPopupSize() {
+			try {
+				if (browser.webfuseSession && typeof browser.webfuseSession.getScreenSize === "function") {
+					const screenSize = await browser.webfuseSession.getScreenSize();
+					if (screenSize) {
+						return {
+							width: Math.max(Math.round(Number(screenSize.width)), 320),
+							height: Math.max(Math.round(Number(screenSize.height)), 240)
+						};
+					}
+				}
+			} catch (error) {
+				console.error("Failed to read session screen size", error);
+			}
+
+			return {
+				width: Math.max(Math.round(window.screen?.availWidth ?? window.innerWidth), 320),
+				height: Math.max(Math.round(window.screen?.availHeight ?? window.innerHeight), 240)
+			};
+		}
 
 		function renderParticipantList(message) {
-			const participants = Array.isArray(message?.participants) ? message.participants : [];
-			const activeParticipantName = typeof message?.activeParticipantName === "string"
-				? message.activeParticipantName
-				: "";
-
-			statusElement.textContent = activeParticipantName
-				? `Current control: ${activeParticipantName}`
-				: "No participant currently has control.";
-
-			listElement.innerHTML = "";
-
-			if (!participants.length) {
-				const emptyItem = document.createElement("li");
-				emptyItem.className = "empty";
-				emptyItem.textContent = "No participants yet.";
-				listElement.appendChild(emptyItem);
+			if (message?.isHost === true) {
+				updateHostOnlyControls(true);
 				return;
 			}
 
-			for (const participantName of participants) {
-				const item = document.createElement("li");
-				item.textContent = participantName;
-
-				if (participantName === activeParticipantName) {
-					item.classList.add("active");
-				}
-
-				listElement.appendChild(item);
-			}
+			updateHostOnlyControls(false);
 		}
 
 		browser.runtime.onMessage.addListener((message) => {
@@ -101,13 +243,48 @@
 			}
 		});
 
-		browser.runtime.sendMessage({ action: "popup_ready" }).then((message) => {
-			if (message && message.action === "participant_list") {
-				renderParticipantList(message);
+		closeButton.addEventListener("click", () => {
+			if (browser.browserAction && typeof browser.browserAction.closePopup === "function") {
+				browser.browserAction.closePopup();
+				return;
 			}
-		}).catch((error) => {
-			statusElement.textContent = "Failed to load participant list.";
+
+			window.close();
 		});
+
+		revokeTabControlButton.addEventListener("click", async () => {
+			try {
+				await browser.runtime.sendMessage({ action: "revoke_tab_control" });
+			} catch (error) {
+				console.error("Failed to revoke tab control", error);
+			}
+		});
+
+		(async () => {
+			try {
+				const popupSize = await getRequestedPopupSize();
+				applyPopupViewport(popupSize);
+				await refreshHostStatus();
+				if (browser.browserAction && typeof browser.browserAction.setPopupPosition === "function") {
+					browser.browserAction.setPopupPosition({ top: "0px", left: "0px" });
+				}
+				const message = await browser.runtime.sendMessage({
+					action: "popup_ready",
+					popupSize: {
+						...popupSize,
+						clientIndex: popupViewerClientIndex,
+						isPhoneLayout: document.body.classList.contains("is-phone"),
+						isNarrowLayout: document.body.classList.contains("is-narrow")
+					}
+				});
+				if (message && message.action === "participant_list") {
+					renderParticipantList(message);
+				}
+				await refreshHostStatus();
+			} catch (error) {
+				console.error("Failed to initialize popup", error);
+			}
+		})();
 	</script>
 </body>
 </html>

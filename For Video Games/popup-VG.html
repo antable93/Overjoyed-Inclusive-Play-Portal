@@ -71,51 +71,102 @@ body.awaiting-turn #gamepad {
   z-index: 0;
 }
 
+#vdoRaceMask {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  width: min(100dvw, calc(100dvh * 16 / 9));
+  height: calc(min(100dvw, calc(100dvh * 16 / 9)) * 9 / 16);
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+  display: none;
+}
+
+.vdoRaceMaskBlock {
+  position: absolute;
+  background: rgba(0, 0, 0, 0.7);
+}
+
 #obsPlayerOrderPanel {
   position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(92dvw, 760px);
-  max-height: min(88dvh, 760px);
+  inset: 0;
   display: none;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px 20px;
-  border: 1px solid #00a7d1;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.85);
+  overflow: hidden;
   color: #fff;
   z-index: 5;
   box-sizing: border-box;
   font-family: sans-serif;
+  pointer-events: none;
 }
 
 #obsPlayerOrderTitle {
+  position: absolute;
+  left: 20px;
+  top: 16px;
   margin: 0;
-  text-align: center;
   font-size: clamp(18px, 3.6vmin, 30px);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.8);
+  pointer-events: none;
+  display: none;
 }
 
 #obsPlayerOrderList {
+  position: absolute;
+  inset: 0;
   margin: 0;
-  padding-left: 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: clamp(16px, 3.2vmin, 28px);
-  line-height: 1.3;
+  padding: 0;
+  list-style: none;
 }
 
 #obsPlayerOrderEmpty {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   margin: 0;
   text-align: center;
   color: #9ad5e6;
   font-size: clamp(14px, 2.8vmin, 22px);
+  pointer-events: none;
+  display: none !important;
+}
+
+.obsPlayerNameCard {
+  position: absolute;
+  min-width: 0;
+  width: fit-content;
+  max-width: calc(100dvw - 16px);
+  padding: 8px 12px;
+  border: 2px solid rgba(124, 232, 255, 0.9);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #fff;
+  font-size: clamp(19.5px, 4.05vmin, 36px);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.3);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.obsPlayerNameCard.dragging {
+  cursor: grabbing;
+  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.42);
 }
 
 body.obs-participant #vdoBackdrop {
   display: none;
+}
+
+body.obs-participant #vdoRaceMask {
+  display: none !important;
 }
 
 body.obs-participant #obsPlayerOrderPanel {
@@ -124,13 +175,17 @@ body.obs-participant #obsPlayerOrderPanel {
 
 body.is-phone,
 body.is-narrow, body.is-phone #vdoBackdrop,
-body.is-narrow #vdoBackdrop {
+body.is-narrow #vdoBackdrop,
+body.is-phone #vdoRaceMask,
+body.is-narrow #vdoRaceMask {
   width: calc(100% - 500px)!important;
   max-width: none;
 }
 
 body.is-phone #vdoBackdrop,
-body.is-narrow #vdoBackdrop {
+body.is-narrow #vdoBackdrop,
+body.is-phone #vdoRaceMask,
+body.is-narrow #vdoRaceMask {
   left: calc(50% - 250px)!important;
 }
 
@@ -668,10 +723,12 @@ body.tutorial-playing #cursorSquare {
   referrerpolicy="no-referrer"
 ></iframe>
 
+<div id="vdoRaceMask" aria-hidden="true"></div>
+
 <section id="obsPlayerOrderPanel" aria-live="polite" aria-label="Player order for OBS">
   <h2 id="obsPlayerOrderTitle">Player Order</h2>
   <p id="obsPlayerOrderEmpty">Waiting for host to choose players...</p>
-  <ol id="obsPlayerOrderList"></ol>
+  <div id="obsPlayerOrderList"></div>
 </section>
 
 <div id="gamepad">
@@ -1592,6 +1649,7 @@ const startButton = document.getElementById("startButton");
 const exitHoldTarget = document.querySelector("#exitLabelGroup .exitHoldTarget");
 const closePopupButton = document.getElementById("closePopup");
 const vdoBackdrop = document.getElementById("vdoBackdrop");
+const vdoRaceMask = document.getElementById("vdoRaceMask");
 const obsPlayerOrderPanel = document.getElementById("obsPlayerOrderPanel");
 const obsPlayerOrderList = document.getElementById("obsPlayerOrderList");
 const obsPlayerOrderEmpty = document.getElementById("obsPlayerOrderEmpty");
@@ -1601,6 +1659,95 @@ const VDO_AWAITING_TURN_URL = "https://vdo.ninja/?view=EApduD5&videobitrate=1000
 let myName = '';
 let myNameRetryTimer = null;
 let latestSelectedPlayers = [];
+let obsPlayerNamePositions = {};
+let activeObsDrag = null;
+let lastObsPlayerLayoutCount = null;
+
+function getActiveRacePlayerCount() {
+  return Math.min(4, Math.max(0, latestSelectedPlayers.length));
+}
+
+function getRaceMaskRects(totalPlayers, playerIndex) {
+  if (totalPlayers === 2) {
+    if (playerIndex === 1) {
+      return [{ left: 50, top: 0, width: 50, height: 100 }];
+    }
+
+    if (playerIndex === 2) {
+      return [{ left: 0, top: 0, width: 50, height: 100 }];
+    }
+
+    return [];
+  }
+
+  if (totalPlayers >= 3 && totalPlayers <= 4) {
+    if (playerIndex === 1) {
+      return [
+        { left: 50, top: 0, width: 50, height: 100 },
+        { left: 0, top: 50, width: 50, height: 50 }
+      ];
+    }
+
+    if (playerIndex === 2) {
+      return [
+        { left: 0, top: 0, width: 50, height: 100 },
+        { left: 50, top: 50, width: 50, height: 50 }
+      ];
+    }
+
+    if (playerIndex === 3) {
+      return [
+        { left: 50, top: 0, width: 50, height: 100 },
+        { left: 0, top: 0, width: 50, height: 50 }
+      ];
+    }
+
+    if (playerIndex === 4) {
+      return [
+        { left: 0, top: 0, width: 50, height: 100 },
+        { left: 50, top: 0, width: 50, height: 50 }
+      ];
+    }
+  }
+
+  return [];
+}
+
+function renderRaceMask() {
+  if (!vdoRaceMask) {
+    return;
+  }
+
+  vdoRaceMask.innerHTML = "";
+
+  const isObs = isObsParticipantName();
+  const totalPlayers = getActiveRacePlayerCount();
+  const parsedPlayerNum = Number.parseInt(playerNum, 10);
+  const isValidPlayer = Number.isFinite(parsedPlayerNum) && parsedPlayerNum > 0;
+
+  if (isObs || isAwaitingTurnPopup || !isValidPlayer || totalPlayers < 2) {
+    vdoRaceMask.style.display = "none";
+    return;
+  }
+
+  const rects = getRaceMaskRects(totalPlayers, parsedPlayerNum);
+  if (!rects.length) {
+    vdoRaceMask.style.display = "none";
+    return;
+  }
+
+  rects.forEach((rect) => {
+    const block = document.createElement("div");
+    block.className = "vdoRaceMaskBlock";
+    block.style.left = `${rect.left}%`;
+    block.style.top = `${rect.top}%`;
+    block.style.width = `${rect.width}%`;
+    block.style.height = `${rect.height}%`;
+    vdoRaceMask.appendChild(block);
+  });
+
+  vdoRaceMask.style.display = "block";
+}
 
 function stopMyNameRetry() {
   if (!myNameRetryTimer) {
@@ -1615,6 +1762,169 @@ function isObsParticipantName(name = myName) {
   return normalizeParticipantName(name) === "obs";
 }
 
+function getObsPlayerNameKey(name) {
+  return normalizeParticipantName(name);
+}
+
+function clampObsPlayerNamePosition(position, width = 260, height = 78) {
+  const maxX = Math.max(0, window.innerWidth - width);
+  const maxY = Math.max(0, window.innerHeight - height);
+
+  return {
+    x: Math.min(Math.max(position.x, 0), maxX),
+    y: Math.min(Math.max(position.y, 0), maxY)
+  };
+}
+
+function getScaledObsPlayerAnchor(index) {
+  const referenceWidth = 1920;
+  const referenceHeight = 1080;
+  const anchors = [
+    { x: (0 + 766) / 2, y: 610 },
+    { x: (766 + 1540) / 2, y: 610 },
+    { x: (0 + 766) / 2, y: 1046 },
+    { x: (766 + 1540) / 2, y: 1046 }
+  ];
+  const anchor = anchors[index] || anchors[anchors.length - 1];
+  const viewportWidth = Math.max(1, window.innerWidth || 1);
+  const viewportHeight = Math.max(1, window.innerHeight || 1);
+
+  return {
+    x: anchor.x * (viewportWidth / referenceWidth),
+    y: anchor.y * (viewportHeight / referenceHeight)
+  };
+}
+
+function getObsPlayerSlotCenterX(index) {
+  return getScaledObsPlayerAnchor(index).x;
+}
+
+function getDefaultObsPlayerNamePosition(index, width = Math.min(window.innerWidth * 0.32, 260), height = Math.min(window.innerHeight * 0.1, 82)) {
+  const defaultWidth = width;
+  const defaultHeight = height;
+  const anchor = getScaledObsPlayerAnchor(index);
+  const isBottomRow = index === 2 || index === 3;
+  const resolvedY = isBottomRow
+    ? (window.innerHeight - defaultHeight)
+    : (anchor.y - (defaultHeight / 2));
+
+  return clampObsPlayerNamePosition({
+    x: anchor.x - (defaultWidth / 2),
+    y: resolvedY
+  }, defaultWidth, defaultHeight);
+}
+
+function getObsPlayerRenderEntries() {
+  const selectedCount = latestSelectedPlayers.length;
+
+  if (selectedCount === 0) {
+    return [
+      { name: "Player 1", slotIndex: 0 },
+      { name: "Player 2", slotIndex: 1 },
+      { name: "Player 3", slotIndex: 2 },
+      { name: "Player 4", slotIndex: 3 }
+    ];
+  }
+
+  if (selectedCount === 1) {
+    return [];
+  }
+
+  if (selectedCount === 2) {
+    return latestSelectedPlayers.slice(0, 2).map((name, index) => ({
+      name,
+      slotIndex: index + 2
+    }));
+  }
+
+  return latestSelectedPlayers.slice(0, 4).map((name, index) => ({
+    name,
+    slotIndex: index
+  }));
+}
+
+function syncObsPlayerNamePositions() {
+  const displayEntries = getObsPlayerRenderEntries();
+  const activeKeys = new Set();
+
+  displayEntries.forEach(({ name, slotIndex }) => {
+    const key = getObsPlayerNameKey(name);
+    if (!key) {
+      return;
+    }
+
+    activeKeys.add(key);
+    if (!obsPlayerNamePositions[key]) {
+      obsPlayerNamePositions[key] = getDefaultObsPlayerNamePosition(slotIndex);
+    }
+  });
+
+  Object.keys(obsPlayerNamePositions).forEach((key) => {
+    if (!activeKeys.has(key)) {
+      delete obsPlayerNamePositions[key];
+    }
+  });
+}
+
+function endObsPlayerNameDrag(pointerId = null) {
+  if (!activeObsDrag) {
+    return;
+  }
+
+  if (pointerId !== null && activeObsDrag.pointerId !== pointerId) {
+    return;
+  }
+
+  if (activeObsDrag.card && typeof activeObsDrag.card.releasePointerCapture === "function") {
+    try {
+      activeObsDrag.card.releasePointerCapture(activeObsDrag.pointerId);
+    } catch (error) {
+      // Ignore release errors when the pointer has already been released.
+    }
+  }
+
+  activeObsDrag.card?.classList.remove("dragging");
+  activeObsDrag = null;
+}
+
+function handleObsPlayerNameDragMove(event) {
+  if (!activeObsDrag || event.pointerId !== activeObsDrag.pointerId) {
+    return;
+  }
+
+  const nextPosition = clampObsPlayerNamePosition({
+    x: event.clientX - activeObsDrag.offsetX,
+    y: event.clientY - activeObsDrag.offsetY
+  }, activeObsDrag.card.offsetWidth, activeObsDrag.card.offsetHeight);
+
+  obsPlayerNamePositions[activeObsDrag.key] = nextPosition;
+  activeObsDrag.card.style.left = `${nextPosition.x}px`;
+  activeObsDrag.card.style.top = `${nextPosition.y}px`;
+  updateObsPlayerNameCardText(activeObsDrag.card, activeObsDrag.name, nextPosition);
+}
+
+function beginObsPlayerNameDrag(event, key, card) {
+  const existingPosition = obsPlayerNamePositions[key] || { x: card.offsetLeft, y: card.offsetTop };
+
+  activeObsDrag = {
+    pointerId: event.pointerId,
+    key,
+    name: card.dataset.playerName || "",
+    card,
+    offsetX: event.clientX - existingPosition.x,
+    offsetY: event.clientY - existingPosition.y
+  };
+
+  card.classList.add("dragging");
+  if (typeof card.setPointerCapture === "function") {
+    card.setPointerCapture(event.pointerId);
+  }
+}
+
+function updateObsPlayerNameCardText(card, name, position) {
+  card.textContent = name;
+}
+
 function renderObsPlayerOrder() {
   if (!obsPlayerOrderList || !obsPlayerOrderEmpty) {
     return;
@@ -1622,17 +1932,63 @@ function renderObsPlayerOrder() {
 
   obsPlayerOrderList.innerHTML = "";
 
-  if (!latestSelectedPlayers.length) {
-    obsPlayerOrderEmpty.style.display = "block";
-    return;
+  const selectedCount = latestSelectedPlayers.length;
+  if (lastObsPlayerLayoutCount !== selectedCount) {
+    obsPlayerNamePositions = {};
+    lastObsPlayerLayoutCount = selectedCount;
   }
 
-  obsPlayerOrderEmpty.style.display = "none";
+  syncObsPlayerNamePositions();
 
-  latestSelectedPlayers.forEach((name) => {
-    const item = document.createElement("li");
-    item.textContent = String(name || "").trim();
+  const displayEntries = getObsPlayerRenderEntries();
+
+  displayEntries.forEach(({ name, slotIndex }) => {
+    const trimmedName = String(name || "").trim();
+    const key = getObsPlayerNameKey(trimmedName);
+    const item = document.createElement("div");
+    item.className = "obsPlayerNameCard";
+    item.dataset.playerName = trimmedName;
+    updateObsPlayerNameCardText(item, trimmedName, { x: 0, y: 0 });
     obsPlayerOrderList.appendChild(item);
+
+    const itemWidth = item.offsetWidth || Math.min(window.innerWidth * 0.32, 260);
+    const itemHeight = item.offsetHeight || Math.min(window.innerHeight * 0.1, 82);
+    const defaultPosition = getDefaultObsPlayerNamePosition(slotIndex, itemWidth, itemHeight);
+    const savedPosition = obsPlayerNamePositions[key];
+    const isSavedPositionValid = savedPosition
+      && Number.isFinite(savedPosition.x)
+      && Number.isFinite(savedPosition.y);
+    const shouldResetFromCorner = isSavedPositionValid
+      && savedPosition.x === 0
+      && savedPosition.y === 0
+      && (defaultPosition.x !== 0 || defaultPosition.y !== 0);
+    const resolvedPosition = (isSavedPositionValid && !shouldResetFromCorner)
+      ? savedPosition
+      : defaultPosition;
+    const centeredX = getObsPlayerSlotCenterX(slotIndex) - (itemWidth / 2);
+    const clampedPosition = clampObsPlayerNamePosition({
+      x: centeredX,
+      y: resolvedPosition.y
+    }, itemWidth, itemHeight);
+    if (slotIndex === 2 || slotIndex === 3) {
+      clampedPosition.y = Math.max(0, window.innerHeight - itemHeight);
+    }
+
+    obsPlayerNamePositions[key] = clampedPosition;
+    updateObsPlayerNameCardText(item, trimmedName, clampedPosition);
+    item.style.left = `${clampedPosition.x}px`;
+    item.style.top = `${clampedPosition.y}px`;
+    item.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      beginObsPlayerNameDrag(event, key, item);
+    });
+    item.addEventListener("pointermove", handleObsPlayerNameDragMove);
+    item.addEventListener("pointerup", (event) => {
+      endObsPlayerNameDrag(event.pointerId);
+    });
+    item.addEventListener("pointercancel", (event) => {
+      endObsPlayerNameDrag(event.pointerId);
+    });
   });
 }
 
@@ -1642,6 +1998,7 @@ function setSelectedPlayers(selectedPlayers = []) {
     : [];
 
   renderObsPlayerOrder();
+  renderRaceMask();
 }
 
 function syncObsParticipantView() {
@@ -1653,7 +2010,21 @@ function syncObsParticipantView() {
   if (isObs) {
     renderObsPlayerOrder();
   }
+
+  renderRaceMask();
 }
+
+window.addEventListener("resize", () => {
+  if (!isObsParticipantName()) {
+    return;
+  }
+
+  Object.entries(obsPlayerNamePositions).forEach(([key, position]) => {
+    obsPlayerNamePositions[key] = clampObsPlayerNamePosition(position);
+  });
+
+  renderObsPlayerOrder();
+});
 
 function setAwaitingTurnState(isAwaitingTurn) {
   const isObsParticipant = isObsParticipantName();
@@ -1663,6 +2034,7 @@ function setAwaitingTurnState(isAwaitingTurn) {
   document.body.classList.toggle("awaiting-turn", shouldHideUi);
   syncObsParticipantView();
   syncSettingsControlsVisibility();
+  renderRaceMask();
 
   if (isAwaitingTurnPopup && document.body.classList.contains("tutorial-playing")) {
     stopTutorial();
@@ -1800,11 +2172,13 @@ async function requestPlayerNumberFromBackground() {
 
     if (!response || !response.playerNumber) {
       setAwaitingTurnState(true);
+      renderRaceMask();
       return false;
     }
 
     playerNum = String(response.playerNumber);
     setAwaitingTurnState(false);
+    renderRaceMask();
 
     if (!tracking) {
       startTutorial();
@@ -1814,6 +2188,7 @@ async function requestPlayerNumberFromBackground() {
   } catch (err) {
     console.error("Failed to fetch player number:", err);
     setAwaitingTurnState(true);
+    renderRaceMask();
     return false;
   }
 }

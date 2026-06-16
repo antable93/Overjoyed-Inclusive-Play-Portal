@@ -249,18 +249,7 @@ button:hover { background: #444; }
 }
 
     #livePlayerOrder {
-        position: fixed;
-        top: 400px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: min(90vw, 900px);
-        margin-top: 0;
-        font-size: 32px;
-        font-weight: bold;
-        text-align: center;
-        line-height: 1.4;
-        color: #fff;
-        z-index: 10;
+      display: none;
     }
 
 #livePlayerOrder.removal-flash {
@@ -403,6 +392,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
   const HOST_NAME = "Anthony at Jett Foundation";
+  const OBS_PARTICIPANT_NAME = "obs";
   const widget = document.getElementById("participantWidget");
   const dropdown = document.getElementById("participantDropdown");
   const orderList = document.getElementById("orderList");
@@ -434,6 +424,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function isHostParticipantName(name = currentParticipantName) {
     return normalizeParticipantName(name) === normalizeParticipantName(HOST_NAME);
+  }
+
+  function isObsParticipantName(name) {
+    return normalizeParticipantName(name) === OBS_PARTICIPANT_NAME;
   }
 
   function syncHostUiVisibility() {
@@ -748,22 +742,9 @@ openPopupButton.addEventListener("click", async () => {
   });
 
     function renderOrder() {
-        const finalOrder = buildFinalOrder();
-        renderOrderList();
-        syncModeActionState();
-
-        if (!finalOrder.length) {
-            livePlayerOrder.innerHTML = "";
-            return;
-        }
-
-        const formatted = finalOrder.map((n, i) =>
-            `${i + 1}. ${formatName(n)}`
-        ).join("<br>");
-
-
-        // Big live view
-        livePlayerOrder.innerHTML = formatted;
+      renderOrderList();
+      syncModeActionState();
+      livePlayerOrder.innerHTML = "";
     }
 
   function applyParticipantList(participants = [], participantModeOverridesFromMessage = null) {
@@ -774,6 +755,7 @@ openPopupButton.addEventListener("click", async () => {
 
     availableParticipants = participants.filter(name => (
       normalizeParticipantName(name) !== normalizeParticipantName(HOST_NAME)
+      && !isObsParticipantName(name)
     ));
 
     const hadJoin = availableParticipants.some(name => (

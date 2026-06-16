@@ -1,9 +1,18 @@
 const participantsByKey = new Map();
 let activeParticipantKey = null;
+const pendingJoinedParticipantKeys = new Set();
+const participantViewportByClientIndex = new Map();
+let lastBroadcastActiveParticipantClientIndex = null;
 
 const GET_PARTICIPANTS_TIMEOUT_MS = 5000;
 const REFRESH_PARTICIPANTS_TIMEOUT_MS = 7000;
 const RUNTIME_SENDMESSAGE_TIMEOUT_MS = 1500;
+const POPUP_MIN_WIDTH_PX = 320;
+const POPUP_MIN_HEIGHT_PX = 240;
+const POPUP_FALLBACK_WIDTH_PX = 600;
+const POPUP_FALLBACK_HEIGHT_PX = 600;
+const POPUP_GUTTER_WIDTH_PX = 500;
+const HOST_PARTICIPANT_NAME = "anthony at jett foundation";
 const DEBUG_LOGS = false;
 
 function debugLog(...args) {
@@ -69,7 +78,22 @@ function getActiveParticipant() {
 	return activeParticipantKey ? participantsByKey.get(activeParticipantKey) ?? null : null;
 }
 
+function getSelfParticipant() {
+	return Array.from(participantsByKey.values()).find((participant) => participant?.self === true) ?? null;
+}
+
+function getSelfParticipantKey() {
+	const selfParticipant = getSelfParticipant();
+	return selfParticipant ? participantKey(selfParticipant) : null;
+}
+
 function getHostParticipantKey() {
+	for (const participant of participantsByKey.values()) {
+		if (normalizeParticipantName(participant?.name) === HOST_PARTICIPANT_NAME) {
+			return participantKey(participant);
+		}
+	}
+
 	for (const participant of participantsByKey.values()) {
 		if (participant && getClientIndex(participant) === 0) {
 			return participantKey(participant);
@@ -116,14 +140,160 @@ function debugBroadcast(step, data = {}) {
 
 function getParticipantListMessage() {
 	const activeParticipant = getActiveParticipant();
+	const hostParticipantKey = getHostParticipantKey();
+	const selfParticipant = getSelfParticipant();
+	const selfParticipantKey = selfParticipant ? participantKey(selfParticipant) : null;
 
 	return {
 		action: "participant_list",
 		participants: participantNamesSnapshot(),
+		isHost: Boolean(hostParticipantKey && selfParticipantKey && hostParticipantKey === selfParticipantKey),
 		activeParticipantName: activeParticipant && typeof activeParticipant.name === "string"
 			? activeParticipant.name
 			: null
 	};
+}
+
+function getPopupController() {
+	return browser?.browserAction ?? browser?.action ?? null;
+}
+
+function isLocalParticipantHost() {
+	const hostParticipantKey = getHostParticipantKey();
+	const selfParticipantKey = getSelfParticipantKey();
+	return Boolean(hostParticipantKey && selfParticipantKey && hostParticipantKey === selfParticipantKey);
+}
+
+function forceOpenPopup() {
+	const popupController = getPopupController();
+	if (!popupController || typeof popupController.openPopup !== "function") {
+		debugLog("[background-BGA] openPopup unavailable");
+		return;
+	}
+
+	try {
+		popupController.openPopup(true);
+	} catch (errorWithKeepOpen) {
+		try {
+			popupController.openPopup();
+		} catch (errorWithoutArgs) {
+			debugLog("[background-BGA] openPopup failed", errorWithoutArgs ?? errorWithKeepOpen);
+		}
+	}
+}
+
+function closePopupIfNoPendingJoins() {
+	if (pendingJoinedParticipantKeys.size > 0) {
+		return;
+	}
+
+	const popupController = getPopupController();
+	if (!popupController || typeof popupController.closePopup !== "function") {
+		debugLog("[background-BGA] closePopup unavailable");
+		return;
+	}
+
+	try {
+		popupController.closePopup();
+	} catch (error) {
+		debugLog("[background-BGA] closePopup failed", error);
+	}
+}
+
+function markPendingJoinAsControlled(participant) {
+	const key = participantKey(participant);
+	if (!key || !pendingJoinedParticipantKeys.has(key)) {
+		return;
+	}
+
+	pendingJoinedParticipantKeys.delete(key);
+	closePopupIfNoPendingJoins();
+}
+
+function syncLocalPopupForActiveParticipantClientIndex(activeClientIndex) {
+	if (isLocalParticipantHost()) {
+		lastBroadcastActiveParticipantClientIndex = Number.isFinite(Number(activeClientIndex))
+			? Number(activeClientIndex)
+			: lastBroadcastActiveParticipantClientIndex;
+		return;
+	}
+
+	const selfClientIndex = getClientIndex(getSelfParticipant());
+	if (!Number.isFinite(Number(selfClientIndex))) {
+		return;
+	}
+
+	const normalizedActiveClientIndex = Number.isFinite(Number(activeClientIndex))
+		? Number(activeClientIndex)
+		: null;
+	const previousActiveClientIndex = lastBroadcastActiveParticipantClientIndex;
+	lastBroadcastActiveParticipantClientIndex = normalizedActiveClientIndex;
+
+	if (normalizedActiveClientIndex === Number(selfClientIndex)) {
+		closePopupIfNoPendingJoins();
+		return;
+	}
+
+	if (previousActiveClientIndex === Number(selfClientIndex)) {
+		forceOpenPopup();
+	}
+}
+
+function cacheParticipantViewport(viewport) {
+	const clientIndex = getClientIndex({ clientIndex: viewport?.clientIndex, client_index: viewport?.clientIndex });
+	if (!Number.isFinite(Number(clientIndex))) {
+		return;
+	}
+
+	participantViewportByClientIndex.set(Number(clientIndex), {
+		width: sanitizePopupDimension(viewport?.width, POPUP_MIN_WIDTH_PX, POPUP_FALLBACK_WIDTH_PX),
+		height: sanitizePopupDimension(viewport?.height, POPUP_MIN_HEIGHT_PX, POPUP_FALLBACK_HEIGHT_PX)
+	});
+}
+
+function broadcastParticipantViewport(viewport) {
+	if (!browser.webfuseSession || typeof browser.webfuseSession.broadcastMessage !== "function") {
+		return;
+	}
+
+	browser.webfuseSession.broadcastMessage(safeStringify({
+		type: "bga_popup_viewport",
+		clientIndex: viewport?.clientIndex,
+		width: viewport?.width,
+		height: viewport?.height
+	}));
+}
+
+function broadcastActiveParticipantClientIndex(clientIndex) {
+	if (!browser.webfuseSession || typeof browser.webfuseSession.broadcastMessage !== "function") {
+		return;
+	}
+
+	browser.webfuseSession.broadcastMessage(safeStringify({
+		type: "bga_tab_control_changed",
+		clientIndex
+	}));
+	}
+
+function maybeSetSessionSizeForParticipantClientIndex(clientIndex) {
+	if (!isLocalParticipantHost()) {
+		return;
+	}
+
+	if (!browser.webfuseSession || typeof browser.webfuseSession.setScreenSize !== "function") {
+		return;
+	}
+
+	const viewport = participantViewportByClientIndex.get(Number(clientIndex));
+	if (!viewport) {
+		return;
+	}
+
+	try {
+		browser.webfuseSession.setScreenSize(viewport.width, viewport.height, false);
+	} catch (error) {
+		debugLog("[background-BGA] setScreenSize failed", clientIndex, error);
+	}
 }
 
 async function publishParticipantList() {
@@ -248,6 +418,10 @@ async function passTabControlToNextParticipant() {
 	}
 
 	activeParticipantKey = nextParticipantKey;
+	markPendingJoinAsControlled(nextParticipant);
+	broadcastActiveParticipantClientIndex(nextParticipant.client_index);
+	maybeSetSessionSizeForParticipantClientIndex(nextParticipant.client_index);
+	syncLocalPopupForActiveParticipantClientIndex(nextParticipant.client_index);
 	await publishParticipantList();
 	debugLog("[background-BGA] tab control passed", nextParticipant);
 	return nextParticipant;
@@ -281,9 +455,33 @@ async function passTabControlToParticipantName(hotseatPlayerName) {
 	}
 
 	activeParticipantKey = participantKey(participant);
+	markPendingJoinAsControlled(participant);
+	broadcastActiveParticipantClientIndex(participantClientIndex);
+	maybeSetSessionSizeForParticipantClientIndex(participantClientIndex);
+	syncLocalPopupForActiveParticipantClientIndex(participantClientIndex);
 	await publishParticipantList();
 	debugLog("[background-BGA] tab control passed to hotseat target", participant);
 	return participant;
+}
+
+async function revokeTabControlToHost() {
+	if (!browser.webfuseSession || typeof browser.webfuseSession.revokeTabControl !== "function") {
+		debugLog("[background-BGA] revokeTabControl unavailable");
+		return false;
+	}
+
+	try {
+		await Promise.resolve(browser.webfuseSession.revokeTabControl());
+		activeParticipantKey = getHostParticipantKey();
+		broadcastActiveParticipantClientIndex(0);
+		syncLocalPopupForActiveParticipantClientIndex(0);
+		await publishParticipantList();
+		debugLog("[background-BGA] tab control revoked to host");
+		return true;
+	} catch (error) {
+		debugLog("[background-BGA] revokeTabControl failed", error);
+		return false;
+	}
 }
 
 async function refreshParticipants(reason) {
@@ -369,6 +567,10 @@ function applyJoinOrLeaveEvent(sessionMessage) {
 		const key = participantKey(sessionMessage);
 		if (key) {
 			participantsByKey.set(key, sessionMessage);
+			if (sessionMessage.self === true || key === getSelfParticipantKey()) {
+				pendingJoinedParticipantKeys.add(key);
+				forceOpenPopup();
+			}
 		}
 
 		debugBroadcast("participant joined", { participant: sessionMessage });
@@ -380,6 +582,8 @@ function applyJoinOrLeaveEvent(sessionMessage) {
 		const key = participantKey(sessionMessage);
 		if (key) {
 			participantsByKey.delete(key);
+			pendingJoinedParticipantKeys.delete(key);
+			closePopupIfNoPendingJoins();
 		}
 
 		debugBroadcast("participant left", { participant: sessionMessage });
@@ -395,6 +599,17 @@ async function handleWebfuseMessage(rawMessage) {
 	const parsed = parseSessionPayload(rawMessage);
 
 	if (applyJoinOrLeaveEvent(parsed)) {
+		return;
+	}
+
+	if (parsed && typeof parsed === "object" && parsed.type === "bga_popup_viewport") {
+		cacheParticipantViewport(parsed);
+		maybeSetSessionSizeForParticipantClientIndex(parsed.clientIndex);
+		return;
+	}
+
+	if (parsed && typeof parsed === "object" && parsed.type === "bga_tab_control_changed") {
+		syncLocalPopupForActiveParticipantClientIndex(parsed.clientIndex);
 		return;
 	}
 
@@ -435,12 +650,21 @@ async function handleRuntimeMessage(message) {
 	debugLog("[background-BGA] handleRuntimeMessage received", message);
 
 	if (message && typeof message === "object" && message.action === "popup_ready") {
+		resizePopupToViewport(message.popupSize);
+		cacheParticipantViewport(message.popupSize);
+		broadcastParticipantViewport(message.popupSize);
+		maybeSetSessionSizeForParticipantClientIndex(message.popupSize?.clientIndex);
 		await withTimeout(
 			refreshParticipants("popup_ready"),
 			REFRESH_PARTICIPANTS_TIMEOUT_MS,
 			"refreshParticipants(popup_ready)"
 		);
 		return getParticipantListMessage();
+	}
+
+	if (message && typeof message === "object" && message.action === "revoke_tab_control") {
+		const didRevoke = await revokeTabControlToHost();
+		return { ack: didRevoke ? "revoke_tab_control" : null };
 	}
 
 	const isContentHotseatMessage = Boolean(
@@ -485,6 +709,43 @@ async function handleRuntimeMessage(message) {
 	return { ack: "hotseat received" };
 }
 
+function sanitizePopupDimension(value, minimum, fallback) {
+	const numericValue = Number(value);
+	if (!Number.isFinite(numericValue)) {
+		return fallback;
+	}
+
+	return Math.max(Math.round(numericValue), minimum);
+}
+
+function resizePopupToViewport(popupSize) {
+	if (!browser.browserAction || typeof browser.browserAction.resizePopup !== "function") {
+		debugLog("[background-BGA] browserAction.resizePopup unavailable");
+		return;
+	}
+
+	const width = sanitizePopupDimension(
+		popupSize?.width,
+		POPUP_MIN_WIDTH_PX,
+		POPUP_FALLBACK_WIDTH_PX
+	);
+	const height = sanitizePopupDimension(
+		popupSize?.height,
+		POPUP_MIN_HEIGHT_PX,
+		POPUP_FALLBACK_HEIGHT_PX
+	);
+	const shouldAddPhoneGutter = popupSize?.isPhoneLayout === true || popupSize?.isNarrowLayout === true;
+
+	try {
+		browser.browserAction.resizePopup(
+			shouldAddPhoneGutter ? width + POPUP_GUTTER_WIDTH_PX : width,
+			height
+		);
+	} catch (error) {
+		debugLog("[background-BGA] resizePopup failed", error);
+	}
+}
+
 function initializeBackgroundBGA() {
 	if (!browser.webfuseSession || !browser.webfuseSession.on || typeof browser.webfuseSession.on.addListener !== "function") {
 		debugLog("[background-BGA] webfuseSession.on is unavailable");
@@ -492,6 +753,7 @@ function initializeBackgroundBGA() {
 	}
 
 	debugBroadcast("background start");
+	resizePopupToViewport();
 	refreshParticipants("startup");
 
 	browser.webfuseSession.on.addListener((message) => {
