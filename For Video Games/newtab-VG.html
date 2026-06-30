@@ -186,6 +186,16 @@ button:hover { background: #444; }
   flex: 0 0 auto;
 }
 
+#passPopupButton {
+  background: #0a77d5;
+  border-color: #4aa3ff;
+  color: #fff;
+}
+
+#passPopupButton:hover {
+  background: #0c8bf0;
+}
+
 #playerOrder {
   margin: 8px 0 12px;
   font-size: 13px;
@@ -369,6 +379,8 @@ body.non-host-newtab > * {
             </label>
           <button id="forceDesktopButton" class="secondaryButton">Force Desktop</button>
           <button id="resetAutoButton" class="secondaryButton">Reset To Auto</button>
+          <button id="addFakePlayerButton" class="secondaryButton">Add Fake</button>
+          <button id="clearFakePlayersButton" class="secondaryButton">Clear Fakes</button>
         </div>
 
         <button id="passPopupButton">Change Players</button>
@@ -404,6 +416,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const moveDownButton = document.getElementById("moveDownButton");
   const forceDesktopButton = document.getElementById("forceDesktopButton");
   const resetAutoButton = document.getElementById("resetAutoButton");
+  const addFakePlayerButton = document.getElementById("addFakePlayerButton");
+  const clearFakePlayersButton = document.getElementById("clearFakePlayersButton");
   const livePlayerOrder = document.getElementById("livePlayerOrder");
   const awaitingTurnHostFrame = document.getElementById("awaitingTurnHostFrame");
   const PARTICIPANT_REFRESH_INTERVAL_MS = 2000;
@@ -417,6 +431,15 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentParticipantName = "";
   let playerModeOverrides = {};
   let removalFlashTimer = null;
+  let fakeParticipants = [];
+
+  function mergeFakeParticipants() {
+    fakeParticipants.forEach((name) => {
+      if (!availableParticipants.includes(name)) {
+        availableParticipants.push(name);
+      }
+    });
+  }
 
   function normalizeParticipantName(name) {
     return typeof name === "string" ? name.trim().toLowerCase() : "";
@@ -587,6 +610,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function endSession() {
     try {
+      try {
+        browser.webfuseSession.broadcastMessage("end_session");
+      } catch (broadcastErr) {
+        console.warn("Failed to broadcast end_session:", broadcastErr);
+      }
+
+      try {
+        await browser.runtime.sendMessage({ action: "end_session" }).catch(() => undefined);
+      } catch (runtimeErr) {
+        console.warn("Failed to send end_session to runtime:", runtimeErr);
+      }
+
       await browser.webfuseSession.end();
       alert("Session ended!");
       return true;
@@ -741,6 +776,37 @@ openPopupButton.addEventListener("click", async () => {
     renderOrder();
   });
 
+  addFakePlayerButton.addEventListener("click", () => {
+    const nextNum = fakeParticipants.length + 1;
+    if (nextNum > 4 || selectedNames.length >= getMaxSelectable()) {
+      return;
+    }
+
+    const name = `Player ${nextNum}`;
+    fakeParticipants.push(name);
+    availableParticipants.push(name);
+    selectedNames.push(name);
+    selectedOrderIndex = selectedNames.length - 1;
+    renderAvailableParticipants();
+    renderOrder();
+  });
+
+  clearFakePlayersButton.addEventListener("click", () => {
+    const normalizedFakes = new Set(fakeParticipants.map(normalizeParticipantName));
+    fakeParticipants = [];
+    availableParticipants = availableParticipants.filter(
+      (name) => !normalizedFakes.has(normalizeParticipantName(name))
+    );
+    selectedNames = selectedNames.filter(
+      (name) => !normalizedFakes.has(normalizeParticipantName(name))
+    );
+    if (selectedOrderIndex >= selectedNames.length) {
+      selectedOrderIndex = selectedNames.length - 1;
+    }
+    renderAvailableParticipants();
+    renderOrder();
+  });
+
     function renderOrder() {
       renderOrderList();
       syncModeActionState();
@@ -757,6 +823,8 @@ openPopupButton.addEventListener("click", async () => {
       normalizeParticipantName(name) !== normalizeParticipantName(HOST_NAME)
       && !isObsParticipantName(name)
     ));
+
+    mergeFakeParticipants();
 
     const hadJoin = availableParticipants.some(name => (
       !previousAvailableParticipants.some(previousName => normalizeParticipantName(previousName) === normalizeParticipantName(name))

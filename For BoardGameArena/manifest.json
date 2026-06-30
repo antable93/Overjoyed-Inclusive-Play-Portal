@@ -1,43 +1,27 @@
 {
   "manifest_version": 3,
-  "name": "Webfuse - BoardGameArena",
+  "name": "Webfuse BoardGameArena",
   "version": "3.0",
-  "permissions": ["clipboardWrite", "storage"],
+  "permissions": [
+    "clipboardWrite",
+    "storage",
+    "tabs",
+    "scripting"
+  ],
   "content_scripts": [
     {
-    "matches": ["*://*.boardgamearena.com/*"],
-    "js": ["content-BGA.js"]
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content-BGA.js"
+      ]
     }
   ],
-    "background": {
+  "background": {
     "service_worker": "background-BGA.js"
   },
-    "chrome_url_overrides": {
-    "newtab": "newtab-BGA.html"
-  },
-  "action": {
-    "default_popup": "popup-BGA.html"
-},
-   "env": [
-  { "key": "N",  "value": "ITEM<br>(TAP)" },
-  { "key": "NE", "value": "RIGHT" },
-  { "key": "E",  "value": "inactive" },
-  { "key": "SE", "value": "inactive" },
-  { "key": "S",  "value": "inactive" },
-  { "key": "SW", "value": "inactive" },
-  { "key": "W",  "value": "inactive" },
-  { "key": "NW", "value": "LEFT" },
-{ "key": "UPPER", "value": "inactive" },
-{ "key": "MIDDLE", "value": "inactive" },
-    {
-      "key": "LOWER",
-      "value": "inactive"
-    },
-    {
-      "key": "safeZone",
-      "value": "off"
-    }
-
-   ],
-"host_permissions": ["*://*.boardgamearena.com/*"]
+  "host_permissions": [
+    "<all_urls>"
+  ]
 }

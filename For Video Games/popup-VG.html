@@ -1,5 +1,6 @@
 <html>
 <head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
 :root {
@@ -54,30 +55,46 @@ body.awaiting-turn #gamepad {
   pointer-events: none;
 }
 
-#vdoBackdrop {
+/* Clip viewport — fixed in place, same footprint as the old iframes,
+   overflow:hidden so the zoomed container can't bleed outside. */
+#vdoClip {
   position: fixed;
   top: 0;
   left: 50%;
   width: min(100dvw, calc(100dvh * 16 / 9));
   height: calc(min(100dvw, calc(100dvh * 16 / 9)) * 9 / 16);
   transform: translateX(-50%);
-  border: 0;
-  background-color: #000;
+  z-index: 0;
   pointer-events: none;
   aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+/* Inner container — receives the zoom transform for player-section crop */
+#vdoContainer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: top left;
 }
 
 #vdoBackdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background-color: #000;
+  pointer-events: none;
   z-index: 0;
 }
 
 #vdoRaceMask {
-  position: fixed;
-  top: 0;
-  left: 50%;
-  width: min(100dvw, calc(100dvh * 16 / 9));
-  height: calc(min(100dvw, calc(100dvh * 16 / 9)) * 9 / 16);
-  transform: translateX(-50%);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   z-index: 1;
   pointer-events: none;
   display: none;
@@ -174,18 +191,15 @@ body.obs-participant #obsPlayerOrderPanel {
 }
 
 body.is-phone,
-body.is-narrow, body.is-phone #vdoBackdrop,
-body.is-narrow #vdoBackdrop,
-body.is-phone #vdoRaceMask,
-body.is-narrow #vdoRaceMask {
+body.is-narrow {
   width: calc(100% - 500px)!important;
   max-width: none;
 }
 
-body.is-phone #vdoBackdrop,
-body.is-narrow #vdoBackdrop,
-body.is-phone #vdoRaceMask,
-body.is-narrow #vdoRaceMask {
+body.is-phone #vdoClip,
+body.is-narrow #vdoClip {
+  width: calc(100% - 500px)!important;
+  max-width: none;
   left: calc(50% - 250px)!important;
 }
 
@@ -335,6 +349,7 @@ h3 {
   background: rgba(0,0,0,0.9);
 }
 
+
 #settingsButton {
   position: fixed;
   top: clamp(8px, 2vmin, 12px);
@@ -355,6 +370,43 @@ h3 {
 #settingsButton:hover,
 #settingsButton[aria-expanded="true"] {
   background: rgba(0, 167, 209, 0.9);
+}
+
+#playerNumDisplay {
+  position: fixed;
+  top: clamp(8px, 2vmin, 12px);
+  left: clamp(8px, 2vmin, 12px);
+  padding: clamp(8px, 2vmin, 10px) clamp(12px, 3vmin, 14px);
+  font-size: clamp(12px, 2.8vmin, 14px);
+  font-family: sans-serif;
+  font-weight: bold;
+  color: white;
+  background: linear-gradient(135deg, rgba(0, 167, 209, 0.2), rgba(0, 0, 0, 0.85));
+  border: clamp(1px, 0.35vmin, 2px) solid rgba(0, 167, 209, 0.8);
+  border-radius: clamp(8px, 2vmin, 10px);
+  z-index: 10002;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 15px rgba(0, 167, 209, 0.25);
+  text-shadow: 0 0 8px rgba(0, 167, 209, 0.6);
+  pointer-events: none;
+  letter-spacing: 0.05em;
+  transition: all 0.3s ease;
+  animation: glowPulse 2s infinite ease-in-out;
+}
+
+@keyframes glowPulse {
+  0% {
+    box-shadow: 0 4px 12px rgba(0, 167, 209, 0.2);
+    border-color: rgba(0, 167, 209, 0.6);
+  }
+  50% {
+    box-shadow: 0 4px 20px rgba(0, 167, 209, 0.45);
+    border-color: rgba(0, 200, 255, 0.95);
+  }
+  100% {
+    box-shadow: 0 4px 12px rgba(0, 167, 209, 0.2);
+    border-color: rgba(0, 167, 209, 0.6);
+  }
 }
 
 #tutorialButton {
@@ -568,6 +620,7 @@ body.is-narrow #closePopup, body.is-phone #closePopup {
   right: calc(var(--phone-side-gutter) + 8px);
 }
 
+
 body.is-narrow #settingsButton,
 body.is-phone #settingsButton,
 body.is-narrow #settingsPanel,
@@ -716,6 +769,8 @@ body.tutorial-playing #cursorSquare {
 </head>
 <body>
 
+<div id="vdoClip">
+<div id="vdoContainer">
 <iframe
   id="vdoBackdrop"
   src="https://vdo.ninja/?view=MMmDSRAo&videobitrate=4000&quality=0&noaudio&nocontrols"
@@ -724,6 +779,8 @@ body.tutorial-playing #cursorSquare {
 ></iframe>
 
 <div id="vdoRaceMask" aria-hidden="true"></div>
+</div>
+</div>
 
 <section id="obsPlayerOrderPanel" aria-live="polite" aria-label="Player order for OBS">
   <h2 id="obsPlayerOrderTitle">Player Order</h2>
@@ -801,6 +858,7 @@ body.tutorial-playing #cursorSquare {
 
 </div>
 
+<div id="playerNumDisplay">Player --</div>
 <button id="settingsButton" aria-controls="settingsPanel" aria-expanded="false">Settings</button>
 <button id="tutorialButton">Tutorial</button>
 
@@ -1240,6 +1298,7 @@ async function syncPopupToSessionWindow() {
   isPhone = resolveIsPhoneMode();
   applyPopupViewport(await requestSessionScreenSize());
   reopenPopupOnResize();
+  updatePlayerZoom();
 }
 
 window.addEventListener("resize", syncPopupToSessionWindow);
@@ -1486,6 +1545,10 @@ let padX = 0;
 let padY = 0;
 
 function toggleDragEnabled() {
+  if (isPhone) {
+    resetPhoneTouchTrackingState();
+  }
+
   dragEnabled = !dragEnabled;
 
   dragButton.classList.toggle("active", dragEnabled);
@@ -1640,16 +1703,151 @@ function getDefaultStartAnchor() {
   let exitLabelHoldActive = false;
   let seq = 0;
   let lastSentPayload = "";
+  let lastSentZoneId = null;
+  let lastSentActionState = "";
+  let lastResolvedZoneId = null;
   let leftDown = false;
   let rightDown = false;
 let playerNum = '';
 let playerNumberRetryTimer = null;
+const DOUBLE_TAP_WINDOW_MS = 300;
+const STEER_TAP_MAX_DURATION_MS = 240;
+const STEER_TAP_MAX_TRAVEL_PX = 14;
+const FIRST_FINGER_CLICK_HOLD_MS = 45;
+let steerTouchDownAt = 0;
+let steerTouchStartClientX = null;
+let steerTouchStartClientY = null;
+let steerTouchMaxTravel = 0;
+let lastSteerTapAt = 0;
+let firstFingerClickReleaseTimer = null;
+
+function clearFirstFingerClickReleaseTimer() {
+  if (!firstFingerClickReleaseTimer) {
+    return;
+  }
+
+  clearTimeout(firstFingerClickReleaseTimer);
+  firstFingerClickReleaseTimer = null;
+}
+
+function noteSteerTouchStart(clientX, clientY) {
+  steerTouchDownAt = performance.now();
+  steerTouchStartClientX = clientX;
+  steerTouchStartClientY = clientY;
+  steerTouchMaxTravel = 0;
+}
+
+function noteSteerTouchTravel(clientX, clientY) {
+  if (steerTouchStartClientX == null || steerTouchStartClientY == null) {
+    return;
+  }
+
+  const travel = Math.hypot(clientX - steerTouchStartClientX, clientY - steerTouchStartClientY);
+  if (travel > steerTouchMaxTravel) {
+    steerTouchMaxTravel = travel;
+  }
+}
+
+function consumeSteerTouchTapCandidate() {
+  const hadSteerStart = steerTouchDownAt > 0;
+  const duration = hadSteerStart ? (performance.now() - steerTouchDownAt) : Number.POSITIVE_INFINITY;
+  const isTap = hadSteerStart
+    && duration <= STEER_TAP_MAX_DURATION_MS
+    && steerTouchMaxTravel <= STEER_TAP_MAX_TRAVEL_PX;
+
+  steerTouchDownAt = 0;
+  steerTouchStartClientX = null;
+  steerTouchStartClientY = null;
+  steerTouchMaxTravel = 0;
+
+  return isTap;
+}
+
+function triggerFirstFingerDoubleTapClick() {
+  clearFirstFingerClickReleaseTimer();
+  doubleTapActive = true;
+  setButtonState(0, true);
+
+  firstFingerClickReleaseTimer = setTimeout(() => {
+    setButtonState(0, false);
+    doubleTapActive = false;
+    firstFingerClickReleaseTimer = null;
+  }, FIRST_FINGER_CLICK_HOLD_MS);
+}
+
+function resetPhoneTouchTrackingState() {
+  clearFirstFingerClickReleaseTimer();
+  endTouchCursor();
+  activeSteerTouchId = null;
+  activeTapTouchId = null;
+  isDragging = false;
+  lastTapAt = 0;
+  lastSteerTapAt = 0;
+  consumeSteerTouchTapCandidate();
+
+  if (doubleTapActive || leftDown) {
+    setButtonState(0, false);
+  }
+
+  doubleTapActive = false;
+}
+
+function syncActivePhoneTouchIdsFromTouchList(touchList) {
+  if (!isPhone) {
+    return;
+  }
+
+  if (activeSteerTouchId == null && activeTapTouchId == null) {
+    return;
+  }
+
+  const activeTouchIds = new Set(Array.from(touchList).map((touch) => touch.identifier));
+
+  if (activeSteerTouchId != null && !activeTouchIds.has(activeSteerTouchId)) {
+    activeSteerTouchId = null;
+    endTouchCursor();
+    consumeSteerTouchTapCandidate();
+  }
+
+  if (activeTapTouchId != null && !activeTouchIds.has(activeTapTouchId)) {
+    activeTapTouchId = null;
+
+    if (doubleTapActive || leftDown) {
+      setButtonState(0, false);
+    }
+
+    doubleTapActive = false;
+    lastTapAt = 0;
+  }
+
+  if (activeTouchIds.size === 0) {
+    isDragging = false;
+  }
+}
+
+function updatePlayerNumDisplay() {
+  const displayEl = document.getElementById("playerNumDisplay");
+  if (!displayEl) return;
+
+  if (isObsParticipantName()) {
+    displayEl.style.display = "none";
+    return;
+  }
+
+  displayEl.style.display = "block";
+  if (playerNum) {
+    displayEl.textContent = `Player ${playerNum}`;
+  } else {
+    displayEl.textContent = "Player --";
+  }
+}
 
 const startButton = document.getElementById("startButton");
 const exitHoldTarget = document.querySelector("#exitLabelGroup .exitHoldTarget");
 const closePopupButton = document.getElementById("closePopup");
 const vdoBackdrop = document.getElementById("vdoBackdrop");
 const vdoRaceMask = document.getElementById("vdoRaceMask");
+const vdoContainer = document.getElementById("vdoContainer");
 const obsPlayerOrderPanel = document.getElementById("obsPlayerOrderPanel");
 const obsPlayerOrderList = document.getElementById("obsPlayerOrderList");
 const obsPlayerOrderEmpty = document.getElementById("obsPlayerOrderEmpty");
@@ -1662,6 +1860,8 @@ let latestSelectedPlayers = [];
 let obsPlayerNamePositions = {};
 let activeObsDrag = null;
 let lastObsPlayerLayoutCount = null;
+
+updatePlayerNumDisplay();
 
 function getActiveRacePlayerCount() {
   return Math.min(4, Math.max(0, latestSelectedPlayers.length));
@@ -1727,12 +1927,14 @@ function renderRaceMask() {
 
   if (isObs || isAwaitingTurnPopup || !isValidPlayer || totalPlayers < 2) {
     vdoRaceMask.style.display = "none";
+    updatePlayerZoom();
     return;
   }
 
   const rects = getRaceMaskRects(totalPlayers, parsedPlayerNum);
   if (!rects.length) {
     vdoRaceMask.style.display = "none";
+    updatePlayerZoom();
     return;
   }
 
@@ -1747,6 +1949,58 @@ function renderRaceMask() {
   });
 
   vdoRaceMask.style.display = "block";
+  updatePlayerZoom();
+}
+
+function shouldApplyPlayerZoom() {
+  if (isAwaitingTurnPopup) {
+    return false;
+  }
+
+  if (getActiveRacePlayerCount() < 3) {
+    return false;
+  }
+
+  const parsedPlayerNum = Number.parseInt(playerNum, 10);
+  if (!Number.isFinite(parsedPlayerNum) || parsedPlayerNum <= 0) {
+    return false;
+  }
+
+  const viewportWidth = lastLogicalViewport && Number.isFinite(Number(lastLogicalViewport.width))
+    ? Number(lastLogicalViewport.width)
+    : window.innerWidth;
+  const viewportHeight = lastLogicalViewport && Number.isFinite(Number(lastLogicalViewport.height))
+    ? Number(lastLogicalViewport.height)
+    : window.innerHeight;
+  const shortestSide = Math.min(viewportWidth, viewportHeight);
+
+  return (isPhone && shortestSide < 700) || document.body.classList.contains("is-narrow");
+}
+
+function updatePlayerZoom() {
+  if (!vdoContainer) {
+    return;
+  }
+
+  vdoContainer.style.removeProperty("transform");
+
+  if (!shouldApplyPlayerZoom()) {
+    return;
+  }
+
+  const parsedPlayerNum = Number.parseInt(playerNum, 10);
+  const w = vdoContainer.offsetWidth;
+  const h = vdoContainer.offsetHeight;
+
+  const focusMap = {
+    1: { tx: -w / 12,       ty: 0      },
+    2: { tx: -5*w / 12,  ty: 0      },
+    3: { tx: -w / 12,       ty: -h / 2 },
+    4: { tx: -5 * w / 12,  ty: -h / 2 }
+  };
+
+  const { tx, ty } = (focusMap[parsedPlayerNum] || focusMap[1]);
+  vdoContainer.style.setProperty("transform", `scale(2) translate(${tx}px, ${ty}px)`);
 }
 
 function stopMyNameRetry() {
@@ -2027,8 +2281,12 @@ window.addEventListener("resize", () => {
 });
 
 function setAwaitingTurnState(isAwaitingTurn) {
+  if (isAwaitingTurn && document.pointerLockElement && !isPhone) {
+    document.exitPointerLock();
+  }
+
   const isObsParticipant = isObsParticipantName();
-  const shouldHideUi = (isAwaitingTurn && !isHostParticipantName()) || isObsParticipant;
+  const shouldHideUi = isAwaitingTurn || isObsParticipant;
   isAwaitingTurnPopup = isAwaitingTurn;
 
   document.body.classList.toggle("awaiting-turn", shouldHideUi);
@@ -2116,6 +2374,7 @@ browser.runtime.onMessage.addListener((message) => {
   if (message.action === "viewport_dimensions_updated") {
     lastLogicalViewport = message;
     applyPopupViewport(message);
+    updatePlayerZoom();
     return;
   }
 
@@ -2128,6 +2387,7 @@ browser.runtime.onMessage.addListener((message) => {
     }
 
     playerNum = "";
+    updatePlayerNumDisplay();
     lastSentPayload = "";
     setAwaitingTurnState(true);
     ensurePlayerNumber();
@@ -2139,6 +2399,7 @@ browser.runtime.onMessage.addListener((message) => {
 
     if (!isObsParticipantName()) {
       playerNum = "";
+      updatePlayerNumDisplay();
       lastSentPayload = "";
       setAwaitingTurnState(true);
       ensurePlayerNumber();
@@ -2148,13 +2409,33 @@ browser.runtime.onMessage.addListener((message) => {
   }
 
   if (message.action === "players_paused") {
+    if (document.pointerLockElement && !isPhone) {
+      document.exitPointerLock();
+    }
+
     if (!isHostParticipantName()) {
       setAwaitingTurnState(true);
       return;
     }
 
     teardownVideoBackdrop();
-    browser.browserAction.closePopup();
+    try {
+      browser.browserAction.closePopup();
+    } catch (e) {
+      window.close();
+    }
+  }
+
+  if (message.action === "end_session") {
+    if (document.pointerLockElement && !isPhone) {
+      document.exitPointerLock();
+    }
+    teardownVideoBackdrop();
+    try {
+      browser.browserAction.closePopup();
+    } catch (e) {
+      window.close();
+    }
   }
 });
 
@@ -2171,12 +2452,15 @@ async function requestPlayerNumberFromBackground() {
     });
 
     if (!response || !response.playerNumber) {
+      playerNum = "";
+      updatePlayerNumDisplay();
       setAwaitingTurnState(true);
       renderRaceMask();
       return false;
     }
 
     playerNum = String(response.playerNumber);
+    updatePlayerNumDisplay();
     setAwaitingTurnState(false);
     renderRaceMask();
 
@@ -2187,6 +2471,8 @@ async function requestPlayerNumberFromBackground() {
     return true;
   } catch (err) {
     console.error("Failed to fetch player number:", err);
+    playerNum = "";
+    updatePlayerNumDisplay();
     setAwaitingTurnState(true);
     renderRaceMask();
     return false;
@@ -2404,6 +2690,8 @@ async function getMyName() {
         if (!isObsParticipantName(resolvedName)) {
           ensurePlayerNumber();
         } else {
+          playerNum = "";
+          updatePlayerNumDisplay();
           setAwaitingTurnState(true);
         }
         console.log("Current participant name:", myName);
@@ -2448,6 +2736,81 @@ function getNormalizedCoords() {
 function buildPayload() {
   const { x, y } = getNormalizedCoords();
   return `${playerNum}|Overjoyed - X: ${x.toString().padStart(3,'0')}, Y: ${y.toString().padStart(3,'0')}, Action: ${actionText()}`;
+}
+
+function getLowerDeadzoneCenterPoint() {
+  const { x: cx, y: cy } = getPadCenter();
+  const deadzoneRadius = scaleSvgUnits((30 + 60) / 2);
+
+  return {
+    x: cx,
+    y: cy + deadzoneRadius
+  };
+}
+
+function getZoneCenterPoint(zoneIdForCenter) {
+  if (!zoneIdForCenter) {
+    return null;
+  }
+
+  if (zoneIdForCenter === "middleDZ-inner") {
+    return getPadCenter();
+  }
+
+  if (zoneIdForCenter === "upperDZ") {
+    return getUpperDeadzoneCenterPoint();
+  }
+
+  if (zoneIdForCenter === "lowerDZ") {
+    return getLowerDeadzoneCenterPoint();
+  }
+
+  if (zoneIdForCenter.startsWith("outer")) {
+    const zoneIndex = Number.parseInt(zoneIdForCenter.replace("outer", ""), 10);
+    if (Number.isInteger(zoneIndex) && zoneIndex >= 0 && zoneIndex <= 7) {
+      return getOuterZoneCenterPoint(zoneIndex);
+    }
+  }
+
+  return null;
+}
+
+function normalizePointToViewbox(point) {
+  if (!point || !gamepad.clientWidth || !gamepad.clientHeight) {
+    return null;
+  }
+
+  return {
+    x: Math.round((point.x / gamepad.clientWidth) * SVG_VIEWBOX_SIZE),
+    y: Math.round((point.y / gamepad.clientHeight) * SVG_VIEWBOX_SIZE)
+  };
+}
+
+function getActionStateKey() {
+  return `left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
+}
+
+function resolveCurrentPayloadZoneId() {
+  if (zoneId && isZoneEnabled(zoneId)) {
+    lastResolvedZoneId = zoneId;
+    return zoneId;
+  }
+
+  const candidateZone = getZoneIdForPoint(squareX, squareY);
+  if (candidateZone && isZoneEnabled(candidateZone)) {
+    lastResolvedZoneId = candidateZone;
+    return candidateZone;
+  }
+
+  if (lastResolvedZoneId && isZoneEnabled(lastResolvedZoneId)) {
+    return lastResolvedZoneId;
+  }
+
+  return null;
+}
+
+function buildPayloadFromValues(normalizedX, normalizedY) {
+  return `${playerNum}|Overjoyed - X: ${normalizedX.toString().padStart(3,'0')}, Y: ${normalizedY.toString().padStart(3,'0')}, Action: ${actionText()}`;
 }
 
 function resetHoldProgress() {
@@ -2601,19 +2964,33 @@ function sendState(force = false) {
     return;
   }
 
-  const { x, y } = getNormalizedCoords();
-  const nextPayloadBase = `${playerNum}|Overjoyed - X: ${x.toString().padStart(3,'0')}, Y: ${y.toString().padStart(3,'0')}, Action: left:${leftDown ? "down" : "up"} right:${rightDown ? "down" : "up"}`;
-  if (!force && nextPayloadBase === lastSentPayload) {
+  const payloadZoneId = resolveCurrentPayloadZoneId();
+  if (!payloadZoneId) {
+    return;
+  }
+
+  const actionState = getActionStateKey();
+  const zoneChanged = payloadZoneId !== lastSentZoneId;
+  const actionChanged = actionState !== lastSentActionState;
+
+  if (!zoneChanged && !actionChanged) {
+    return;
+  }
+
+  const zoneCenter = getZoneCenterPoint(payloadZoneId);
+  const normalizedCenter = normalizePointToViewbox(zoneCenter);
+  if (!normalizedCenter) {
     return;
   }
 
   seq += 1;
 
-  const payload = buildPayload();
-  lastSentPayload = nextPayloadBase;
+  const payload = buildPayloadFromValues(normalizedCenter.x, normalizedCenter.y);
+  lastSentPayload = payload;
+  lastSentZoneId = payloadZoneId;
+  lastSentActionState = actionState;
 
-  browser.webfuseSession.broadcastMessage(payload);
-  browser.runtime.sendMessage(payload);
+  browser.webfuseSession.sendChatMessage(payload);
 }
 
 function setButtonState(button, isDown) {
@@ -3264,6 +3641,11 @@ document.addEventListener("pointermove", (e) => {
 document.addEventListener('touchstart', (e) => {
     if (!isPhone) return;
     if (dragEnabled) return;
+    syncActivePhoneTouchIdsFromTouchList(e.touches);
+
+    if (isOverlayControlElement(e.target)) {
+      return;
+    }
 
     if (isAwaitingTurnPopup || playerNum === '') {
       e.preventDefault();
@@ -3277,6 +3659,7 @@ document.addEventListener('touchstart', (e) => {
 
     if (activeSteerTouchId == null && primaryTouch) {
       activeSteerTouchId = primaryTouch.identifier;
+      noteSteerTouchStart(primaryTouch.clientX, primaryTouch.clientY);
       beginTouchCursor(primaryTouch.clientX, primaryTouch.clientY);
     }
 
@@ -3287,7 +3670,7 @@ document.addEventListener('touchstart', (e) => {
 
       activeTapTouchId = touch.identifier;
       const now = performance.now();
-      if (now - lastTapAt <= 300) {
+      if (now - lastTapAt <= DOUBLE_TAP_WINDOW_MS) {
         doubleTapActive = true;
         setButtonState(0, true);
         lastTapAt = 0;
@@ -3309,7 +3692,21 @@ document.addEventListener('touchend', (e) => {
 
     for (const touch of Array.from(e.changedTouches)) {
       if (touch.identifier === activeSteerTouchId) {
+        const wasSteerTap = consumeSteerTouchTapCandidate();
         activeSteerTouchId = null;
+
+        if (wasSteerTap) {
+          const now = performance.now();
+          if (now - lastSteerTapAt <= DOUBLE_TAP_WINDOW_MS) {
+            triggerFirstFingerDoubleTapClick();
+            lastSteerTapAt = 0;
+          } else {
+            lastSteerTapAt = now;
+          }
+        } else {
+          lastSteerTapAt = 0;
+        }
+
         if (e.touches.length === 0) {
           maybeSnapNorthOnTouchRelease();
         }
@@ -3335,6 +3732,8 @@ document.addEventListener('touchend', (e) => {
       glowOff();
     }
 
+    syncActivePhoneTouchIdsFromTouchList(e.touches);
+
     e.preventDefault();
   }, {passive:false});
 document.addEventListener('touchcancel', (e) => {
@@ -3344,7 +3743,9 @@ document.addEventListener('touchcancel', (e) => {
 
     for (const touch of Array.from(e.changedTouches)) {
       if (touch.identifier === activeSteerTouchId) {
+        consumeSteerTouchTapCandidate();
         activeSteerTouchId = null;
+        lastSteerTapAt = 0;
         if (e.touches.length === 0) {
           maybeSnapNorthOnTouchRelease();
         }
@@ -3369,13 +3770,17 @@ document.addEventListener('touchcancel', (e) => {
       glowOff();
     }
 
+    syncActivePhoneTouchIdsFromTouchList(e.touches);
+
     e.preventDefault();
   }, {passive:false});
 document.addEventListener('touchmove', (e) => {
     if (!isPhone) return;
+  syncActivePhoneTouchIdsFromTouchList(e.touches);
     if (dragEnabled || !isDragging) return;
     const touch = getTouchByIdentifier(e.touches, activeSteerTouchId);
     if (!touch) return;
+    noteSteerTouchTravel(touch.clientX, touch.clientY);
 
     if (!tracking && !isAwaitingTurnPopup && playerNum !== '') {
       if (lastTouchClientX == null || lastTouchClientY == null) {
@@ -3403,6 +3808,7 @@ document.addEventListener('touchmove', (e) => {
   }, {passive:false});
 
   window.addEventListener('blur', () => {
+    clearFirstFingerClickReleaseTimer();
     leftDown = false;
     rightDown = false;
     exitLabelHoverActive = false;
@@ -3434,7 +3840,7 @@ document.addEventListener('touchmove', (e) => {
   const DESKTOP_TUTORIAL_CYCLE = 10400;
   const PHONE_TUTORIAL_CYCLE = 9400;
   const TUTORIAL_LOOP_PAUSE_MS = 5000;
-  const TUTORIAL_SLOWDOWN = 1.5;
+  const TUTORIAL_SLOWDOWN = 2;
   const TUTORIAL_RESUME_DELAY_MS = 3000;
   const tutorialOverlayEl = document.getElementById("tutorialOverlay");
   const tutorialUnderlayEl = document.getElementById("tutorialUnderlay");

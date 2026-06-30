@@ -1,776 +1,575 @@
-const participantsByKey = new Map();
-let activeParticipantKey = null;
-const pendingJoinedParticipantKeys = new Set();
-const participantViewportByClientIndex = new Map();
-let lastBroadcastActiveParticipantClientIndex = null;
+const TARGET_URL = "https://boardgamearena.com/16/flipseven?table=875722206&" + Date.now() + "#player";
+const LOG_PREFIX = "[BGA Background]";
+const SOURCE_CODE_UPDATE_EVENT = "bga_source_code_update";
+const handledParticipantIndexes = new Set();
 
-const GET_PARTICIPANTS_TIMEOUT_MS = 5000;
-const REFRESH_PARTICIPANTS_TIMEOUT_MS = 7000;
-const RUNTIME_SENDMESSAGE_TIMEOUT_MS = 1500;
-const POPUP_MIN_WIDTH_PX = 320;
-const POPUP_MIN_HEIGHT_PX = 240;
-const POPUP_FALLBACK_WIDTH_PX = 600;
-const POPUP_FALLBACK_HEIGHT_PX = 600;
-const POPUP_GUTTER_WIDTH_PX = 500;
-const HOST_PARTICIPANT_NAME = "anthony at jett foundation";
-const DEBUG_LOGS = false;
+// New variable for cross-tab syncing
+let sharedPageTitleCode = null;
 
-function debugLog(...args) {
-	if (!DEBUG_LOGS) {
+
+// Helper to handle browser/chrome namespace
+const runtime = (typeof browser !== "undefined" && browser.runtime) ? browser.runtime : chrome.runtime;
+
+function log(...args) {
+	console.log(LOG_PREFIX, ...args);
+}
+
+function warn(...args) {
+	console.warn(LOG_PREFIX, ...args);
+}
+
+function error(...args) {
+	console.error(LOG_PREFIX, ...args);
+}
+
+function safeHasFunction(target, propertyName) {
+	try {
+		return typeof target?.[propertyName] === "function";
+	} catch (caughtError) {
+		error(`Failed to inspect session.${propertyName}`, caughtError);
+		return false;
+	}
+}
+let latestSourceCode = null;
+let latestSourceCodeVersion = 0;
+
+function storeLatestSourceCode(code, source) {
+	const nextSourceCode = typeof code === "string" && code.length ? code : null;
+	const didChange = nextSourceCode !== latestSourceCode;
+	latestSourceCode = nextSourceCode;
+	if (didChange) {
+		latestSourceCodeVersion += 1;
+	}
+	//console.log(didChange ? "[BG] Stored code length:" : "[BG] Source code unchanged length:", latestSourceCode ? latestSourceCode.length : 0, `(${source})`);
+	return didChange;
+}
+
+function broadcastSourceCodeUpdate(code) {
+	if (typeof code !== "string" || !code.length) {
 		return;
 	}
 
-	console.log(...args);
+	const session = getSessionApi();
+	if (!session || typeof session.broadcastMessage !== "function") {
+		warn("Cannot broadcast source code update; broadcastMessage is unavailable");
+		return;
+	}
+
+	try {
+		session.broadcastMessage(JSON.stringify({
+			event_type: SOURCE_CODE_UPDATE_EVENT,
+			code,
+			version: latestSourceCodeVersion,
+			ts: Date.now()
+		}));
+		//console.log("[BG] Broadcast source code update length:", code.length);
+	} catch (caughtError) {
+		error("Failed to broadcast source code update", caughtError);
+	}
 }
 
-function withTimeout(promise, timeoutMs, label) {
-	let timeoutId;
+function parseSessionMessage(message) {
+	if (typeof message !== "string") {
+		return message;
+	}
 
-	const timeoutPromise = new Promise((_, reject) => {
-		timeoutId = setTimeout(() => {
-			reject(new Error(`${label} timed out after ${timeoutMs}ms`));
-		}, timeoutMs);
+	try {
+		return JSON.parse(message);
+	} catch {
+		return message;
+	}
+}
+
+function handleSourceCodeSessionMessage(message) {
+	const payload = parseSessionMessage(message);
+	if (!payload || typeof payload !== "object" || payload.event_type !== SOURCE_CODE_UPDATE_EVENT) {
+		return false;
+	}
+
+	storeLatestSourceCode(payload.code, "session broadcast");
+	return true;
+}
+
+browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  try {
+		const messageType = message?.type;
+		console.log("[BG] Received:", messageType);
+
+		if (messageType === "SOURCE_CODE_UPDATE") {
+			const didChange = storeLatestSourceCode(message.code, "runtime message");
+			if (didChange) {
+				broadcastSourceCodeUpdate(latestSourceCode);
+			}
+
+			sendResponse({
+				ok: true,
+				changed: didChange,
+				version: latestSourceCodeVersion,
+				code: latestSourceCode
+			});
+			return true;
+    }
+
+		if (messageType === "GET_SOURCE_CODE") {
+			const rawSinceVersion = Number(message?.sinceVersion);
+			const sinceVersion = Number.isFinite(rawSinceVersion) ? rawSinceVersion : -1;
+			const changed = latestSourceCodeVersion > sinceVersion;
+      sendResponse({
+        changed,
+				version: latestSourceCodeVersion,
+        code: changed ? latestSourceCode : null
+      });
+
+      return true;
+    }
+
+  } catch (err) {
+    console.error("[BG] Error:", err);
+		sendResponse({ error: String(err), code: null });
+		return true;
+  }
+});
+
+// --- INITIALIZATION ---
+(function initializeBackground() {
+try {
+	log("Background worker booting...");
+	const session = getSessionApi();
+	log("Session API lookup result", { hasSession: Boolean(session) });
+
+	const hasOnFunction = safeHasFunction(session, "on");
+	const hasOnAddListener = safeHasFunction(session.on, "addListener");
+	if (!session || (!hasOnFunction && !hasOnAddListener)) {
+		warn("Session API unavailable or missing .on handler");
+		return;
+	}
+
+	log("Session API methods detected:", {
+		hasGetParticipants: safeHasFunction(session, "getParticipants"),
+		hasOpenTab: safeHasFunction(session, "openTab"),
+		hasFollowParticipant: safeHasFunction(session, "followParticipant"),
+		hasFollowUnderscore: safeHasFunction(session, "follow_participant")
 	});
 
-	return Promise.race([promise, timeoutPromise]).finally(() => {
-		clearTimeout(timeoutId);
+	const canRunJoinAutomation = safeHasFunction(session, "getParticipants") && safeHasFunction(session, "openTab");
+	if (!canRunJoinAutomation) {
+		warn("Required session methods (getParticipants/openTab) are missing; join automation cannot run");
+	}
+
+	if (globalThis.__bgaL2ParticipantJoinBackgroundHookInstalled) {
+		log("participant_joined listener already registered, skipping duplicate install");
+		return;
+	}
+
+	globalThis.__bgaL2ParticipantJoinBackgroundHookInstalled = true;
+	log("Registering participant listener (VG-style)");
+
+	if (hasOnAddListener) {
+		session.on.addListener((message) => {
+			if (handleSourceCodeSessionMessage(message)) {
+				return;
+			}
+
+			if (canRunJoinAutomation) {
+				void handleParticipantJoinedMessage(session, message);
+			}
+		});
+		log("Registered browser.webfuseSession.on.addListener handler");
+return;
+	}
+
+	if (hasOnFunction && canRunJoinAutomation) {
+		session.on("participant_joined", (_session, event) => {
+			void triggerJoinAutomation(session, event, "participant_joined");
+		});
+		log("Registered session.on('participant_joined') fallback handler");
+	}
+} catch (caughtError) {
+	error("Background worker initialization failed", caughtError);
+}
+})();
+// --- CORE FUNCTIONS ---
+
+function getParticipantClientIndex(record) {
+	const rawClientIndex = record.clientIndex;
+	const numericClientIndex = Number(rawClientIndex);
+	const result = Number.isFinite(numericClientIndex) ? numericClientIndex : null;
+	if (result === null) log("Failed to parse clientIndex from record:", record);
+	return result;
+}
+
+function getSessionApi() {
+	log("Checking for Webfuse Session API", {
+		hasBrowser: typeof browser !== "undefined",
+		hasChrome: typeof chrome !== "undefined"
+	});
+
+	if (typeof browser !== "undefined" && browser.webfuseSession) {
+		log("Using browser.webfuseSession");
+		return browser.webfuseSession;
+	}
+
+	if (typeof chrome !== "undefined" && chrome.webfuseSession) {
+		log("Using chrome.webfuseSession");
+		return chrome.webfuseSession;
+	}
+
+	warn("Webfuse Session API not found in background context");
+	return null;
+}
+
+function followSelf(session, selfIndex) {
+	if (typeof selfIndex !== "number") {
+		warn("Skipping follow because selfIndex is invalid", selfIndex);
+		return;
+	}
+
+	if (safeHasFunction(session, "followParticipant")) {
+		log("Calling session.followParticipant", { selfIndex });
+		session.followParticipant(selfIndex);
+		return;
+	}
+
+	if (safeHasFunction(session, "follow_participant")) {
+		log("Calling session.follow_participant", { selfIndex });
+		session.follow_participant(selfIndex);
+		return;
+	}
+
+	warn("No follow method exposed on session API", {
+		hasFollowParticipant: safeHasFunction(session, "followParticipant"),
+		hasFollowUnderscore: safeHasFunction(session, "follow_participant")
 	});
 }
 
-function getClientIndex(participant) {
-	if (!participant || typeof participant !== "object") {
+function getSessionTabUrl(tab) {
+	if (!tab || typeof tab !== "object") {
 		return null;
 	}
-
-	const rawIndex = participant.client_index ?? participant.clientIndex ?? null;
-	return Number.isFinite(Number(rawIndex)) ? Number(rawIndex) : rawIndex;
+	const url = tab.url;
+	return typeof url === "string" ? url : null;
 }
 
-function participantKey(participant) {
-	const index = getClientIndex(participant);
-	if (index !== null && index !== undefined) {
-		return `client:${index}`;
+function getSessionTabSsid(tab) {
+	if (!tab || typeof tab !== "object") {
+		return null;
 	}
+	const rawSsid = tab.ssid;
+	const numericSsid = Number(rawSsid);
+	return Number.isFinite(numericSsid) ? numericSsid : null;
+}
 
-	const name = typeof participant?.name === "string" ? participant.name.trim().toLowerCase() : "";
-	if (name) {
-		return `name:${name}`;
+function normalizeUrlForComparison(rawUrl) {
+	if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+		return null;
 	}
-
-	return null;
-}
-
-function participantsSnapshot() {
-	return Array.from(participantsByKey.values()).map((participant) => ({
-		name: participant.name ?? null,
-		client_index: getClientIndex(participant),
-		self: Boolean(participant.self)
-	}));
-}
-
-function participantNamesSnapshot() {
-	return participantsSnapshot()
-		.map((participant) => participant.name)
-		.filter((name) => typeof name === "string" && name.length > 0);
-}
-
-function getActiveParticipant() {
-	return activeParticipantKey ? participantsByKey.get(activeParticipantKey) ?? null : null;
-}
-
-function getSelfParticipant() {
-	return Array.from(participantsByKey.values()).find((participant) => participant?.self === true) ?? null;
-}
-
-function getSelfParticipantKey() {
-	const selfParticipant = getSelfParticipant();
-	return selfParticipant ? participantKey(selfParticipant) : null;
-}
-
-function getHostParticipantKey() {
-	for (const participant of participantsByKey.values()) {
-		if (normalizeParticipantName(participant?.name) === HOST_PARTICIPANT_NAME) {
-			return participantKey(participant);
-		}
-	}
-
-	for (const participant of participantsByKey.values()) {
-		if (participant && getClientIndex(participant) === 0) {
-			return participantKey(participant);
-		}
-	}
-
-	for (const participant of participantsByKey.values()) {
-		if (participant && participant.self === true) {
-			return participantKey(participant);
-		}
-	}
-
-	return null;
-}
-
-function safeStringify(value) {
 	try {
-		return JSON.stringify(value);
-	} catch {
-		return "{}";
+		const parsed = new URL(rawUrl.trim());
+		const pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+		const orderedParams = Array.from(parsed.searchParams.entries()).sort((a, b) => {
+			if (a[0] === b[0]) return a[1].localeCompare(b[1]);
+			return a[0].localeCompare(b[0]);
+		});
+		return { origin: parsed.origin, pathname, params: new Map(orderedParams) };
+	} catch(e) {return null;	}
+}
+
+function urlsMatch(sessionTabUrl, targetUrl) {
+	const tab = normalizeUrlForComparison(sessionTabUrl);
+	const target = normalizeUrlForComparison(targetUrl);
+
+	if (!tab || !target) {
+		log("URL matching failed: one or both URLs could not be normalized", { sessionTabUrl, targetUrl });
+		return sessionTabUrl === targetUrl;
+	}
+
+	if (tab.origin !== target.origin || tab.pathname !== target.pathname) {
+		log("URL mismatch: Origin or Pathname different", { tab, target });
+		return false;
+	}
+
+	for (const [key, value] of target.params.entries()) {
+		if (!tab.params.has(key) || tab.params.get(key) !== value) {
+			log(`URL mismatch: param [${key}] expected ${value}, got ${tab.params.get(key)}`);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+async function isExactUrlAlreadyOpen(session, targetUrl) {
+	if (!safeHasFunction(session, "getTabs")) {
+		warn("session.getTabs unavailable, cannot check existing tabs");
+		return false;
+	}
+
+	try {
+		const tabs = await session.getTabs();
+		if (!Array.isArray(tabs)) {
+			warn("session.getTabs returned non-array payload", tabs);
+			return false;
+		}
+
+		const isAlreadyOpen = tabs.some((tab) => urlsMatch(getSessionTabUrl(tab), targetUrl));
+		log("Checked target URL in session tabs", {
+			targetUrl,
+			isAlreadyOpen,
+			tabUrls: tabs.map((tab) => getSessionTabUrl(tab)).filter((url) => typeof url === "string")
+		});
+		return isAlreadyOpen;
+	} catch (caughtError) {
+		error("Failed checking existing tabs before openTab", { targetUrl, caughtError });
+		return false;
 	}
 }
 
-function debugBroadcast(step, data = {}) {
-	if (!DEBUG_LOGS) {
+async function triggerJoinAutomation(session, participant, source) {
+	const clientIndex = getParticipantClientIndex(participant);
+	if (clientIndex === null) {
+		warn("Join automation skipped because participant has no numeric clientIndex", {
+			source,
+			participant
+		});
 		return;
 	}
 
-	const payload = {
-		type: "bga_debug",
-		source: "background-BGA",
-		step,
-		participants: participantsSnapshot(),
-		data,
-		timestamp: Date.now()
-	};
+	if (handledParticipantIndexes.has(clientIndex)) {
+		log("Join automation already handled for participant", {
+			source,
+			clientIndex
+		});
+		return;
+	}
 
-	debugLog("[background-BGA]", step, data);
+	handledParticipantIndexes.add(clientIndex);
+	log("Triggering join automation", {
+		source,
+		clientIndex,
+		participant
+	});
 
-	if (browser.webfuseSession && typeof browser.webfuseSession.broadcastMessage === "function") {
-		browser.webfuseSession.broadcastMessage(safeStringify(payload));
+	try {
+		const participants = await session.getParticipants();
+		log("Participants fetched for join automation", participants);
+
+		const me = Array.isArray(participants)
+			? participants.find((currentParticipant) => currentParticipant && currentParticipant.self)
+			: null;
+
+		log("Resolved self participant", me);
+
+		const selfClientIndex = getParticipantClientIndex(me);
+		if (selfClientIndex !== null) {
+			followSelf(session, selfClientIndex);
+		} else {
+			warn("Could not resolve self participant from participants list");
+		}
+
+		log("Opening target tab for everyone", TARGET_URL);
+		await session.openTab(TARGET_URL);
+		log("Target tab open requested successfully", TARGET_URL);
+	} catch (caughtError) {
+		handledParticipantIndexes.delete(clientIndex);
+		error("Join automation failed", { source, clientIndex, caughtError });
 	}
 }
 
-function getParticipantListMessage() {
-	const activeParticipant = getActiveParticipant();
-	const hostParticipantKey = getHostParticipantKey();
-	const selfParticipant = getSelfParticipant();
-	const selfParticipantKey = selfParticipant ? participantKey(selfParticipant) : null;
+function scheduleParticipantRefresh(session, joinedClientIndex) {
+	(async () => {
+		try {
+			const participants = await session.getParticipants();
+			if (!Array.isArray(participants)) {
+				warn("Participant refresh returned non-array payload", participants);
+				return;
+			}
+
+			if (typeof joinedClientIndex === "number") {
+				const joinedParticipant = participants.find(
+					(participant) => getParticipantClientIndex(participant) === joinedClientIndex
+				);
+
+				if (!joinedParticipant) {
+					warn("Joined participant was not present in refreshed list yet", joinedClientIndex);
+				}
+
+				await triggerJoinAutomation(
+					session,
+					joinedParticipant || { clientIndex: joinedClientIndex },
+					"event_refresh"
+				);
+				return;
+			}
+
+			warn("Join refresh ran without a valid clientIndex", joinedClientIndex);
+		} catch (caughtError) {
+			error("Error refreshing participants after join", caughtError);
+		}
+	})();
+}
+
+function handleParticipantJoinedMessage(session, message) {
+	if (!message || message.event_type !== "participant_joined") {
+		return false;
+	}
+
+	const joinedClientIndex = getParticipantClientIndex(message);
+	log("participant_joined received", {
+		message,
+		joinedClientIndex
+	});
+
+	scheduleParticipantRefresh(session, joinedClientIndex);
+	return true;
+}
+
+// --- HOST TITLE LOOKUP ---
+
+const HOST_TITLE_DEBUG = true;
+const HOST_TITLE_REQUEST_TIMEOUT_MS = 8000;
+const FALLBACK_HOST_NAME = "anthony at jett foundation";
+const FALLBACK_HOST_CLIENT_INDEX = 0;
+const pendingHostTitleRequests = new Map();
+
+function hostTitleDebug(step, data = {}) {
+	if (!HOST_TITLE_DEBUG) return;
+	//console.log("[BGA background/host-title]", step, data);
+}
+
+function getSessionApiForHostLookup() {
+	if (typeof browser !== "undefined" && browser.webfuseSession) return browser.webfuseSession;
+	if (typeof chrome !== "undefined" && chrome.webfuseSession) return chrome.webfuseSession;
+	return null;
+}
+
+function getParticipantClientIndex(record) {
+	const rawClientIndex = record.clientIndex;
+	const numericClientIndex = Number(rawClientIndex);
+	return Number.isFinite(numericClientIndex) ? numericClientIndex : null;
+}
+
+function resolveHostParticipant(participants) {
+	if (!Array.isArray(participants)) {
+		log("resolveHostParticipant: Participants is not an array, using fallback");
+		return {
+			clientIndex: FALLBACK_HOST_CLIENT_INDEX,
+			hostName: FALLBACK_HOST_NAME,
+			raw: null,
+			resolver: "fallback_non_array"
+		};
+	}
+
+	const hostParticipant = participants.find((participant) => getParticipantClientIndex(participant) === 0);
+
+	if (!hostParticipant) {
+		log("resolveHostParticipant: No participant with clientIndex 0 found, using fallback");
+		return {
+			clientIndex: FALLBACK_HOST_CLIENT_INDEX,
+			hostName: FALLBACK_HOST_NAME,
+			raw: null,
+			resolver: "fallback_not_found"
+		};
+	}
+
+	const clientIndex = getParticipantClientIndex(hostParticipant);
+	const hostName = typeof hostParticipant.name === "string" ? hostParticipant.name.trim().toLowerCase() : null;
 
 	return {
-		action: "participant_list",
-		participants: participantNamesSnapshot(),
-		isHost: Boolean(hostParticipantKey && selfParticipantKey && hostParticipantKey === selfParticipantKey),
-		activeParticipantName: activeParticipant && typeof activeParticipant.name === "string"
-			? activeParticipant.name
-			: null
+		clientIndex,
+		hostName: hostName && hostName.length ? hostName : null,
+		raw: hostParticipant,
+		resolver: "participants"
 	};
 }
 
-function getPopupController() {
-	return browser?.browserAction ?? browser?.action ?? null;
+function getSessionTabs(sessionApi) {
+	if (!sessionApi || typeof sessionApi.getTabs !== "function") {
+		return Promise.resolve([]);
+	}
+	return Promise.resolve(sessionApi.getTabs()).then((tabs) => {
+		if (!Array.isArray(tabs)) return [];
+		return tabs;
+	}).catch(() => []);
 }
 
-function isLocalParticipantHost() {
-	const hostParticipantKey = getHostParticipantKey();
-	const selfParticipantKey = getSelfParticipantKey();
-	return Boolean(hostParticipantKey && selfParticipantKey && hostParticipantKey === selfParticipantKey);
+function getTabOwnerClientIndex(tab) {
+	const raw = tab.ownerClientIndex;
+	const numeric = Number(raw);
+	return Number.isFinite(numeric) ? numeric : null;
 }
 
-function forceOpenPopup() {
-	const popupController = getPopupController();
-	if (!popupController || typeof popupController.openPopup !== "function") {
-		debugLog("[background-BGA] openPopup unavailable");
-		return;
-	}
-
-	try {
-		popupController.openPopup(true);
-	} catch (errorWithKeepOpen) {
-		try {
-			popupController.openPopup();
-		} catch (errorWithoutArgs) {
-			debugLog("[background-BGA] openPopup failed", errorWithoutArgs ?? errorWithKeepOpen);
-		}
-	}
+function getTabUrl(tab) {
+	const value = tab.url;
+	return typeof value === "string" ? value : null;
 }
 
-function closePopupIfNoPendingJoins() {
-	if (pendingJoinedParticipantKeys.size > 0) {
-		return;
-	}
-
-	const popupController = getPopupController();
-	if (!popupController || typeof popupController.closePopup !== "function") {
-		debugLog("[background-BGA] closePopup unavailable");
-		return;
-	}
-
-	try {
-		popupController.closePopup();
-	} catch (error) {
-		debugLog("[background-BGA] closePopup failed", error);
-	}
+function getTabSsid(tab) {
+	const value = tab.ssid;
+	const numeric = Number(value);
+	return Number.isFinite(numeric) ? numeric : null;
 }
 
-function markPendingJoinAsControlled(participant) {
-	const key = participantKey(participant);
-	if (!key || !pendingJoinedParticipantKeys.has(key)) {
-		return;
-	}
-
-	pendingJoinedParticipantKeys.delete(key);
-	closePopupIfNoPendingJoins();
-}
-
-function syncLocalPopupForActiveParticipantClientIndex(activeClientIndex) {
-	if (isLocalParticipantHost()) {
-		lastBroadcastActiveParticipantClientIndex = Number.isFinite(Number(activeClientIndex))
-			? Number(activeClientIndex)
-			: lastBroadcastActiveParticipantClientIndex;
-		return;
-	}
-
-	const selfClientIndex = getClientIndex(getSelfParticipant());
-	if (!Number.isFinite(Number(selfClientIndex))) {
-		return;
-	}
-
-	const normalizedActiveClientIndex = Number.isFinite(Number(activeClientIndex))
-		? Number(activeClientIndex)
-		: null;
-	const previousActiveClientIndex = lastBroadcastActiveParticipantClientIndex;
-	lastBroadcastActiveParticipantClientIndex = normalizedActiveClientIndex;
-
-	if (normalizedActiveClientIndex === Number(selfClientIndex)) {
-		closePopupIfNoPendingJoins();
-		return;
-	}
-
-	if (previousActiveClientIndex === Number(selfClientIndex)) {
-		forceOpenPopup();
-	}
-}
-
-function cacheParticipantViewport(viewport) {
-	const clientIndex = getClientIndex({ clientIndex: viewport?.clientIndex, client_index: viewport?.clientIndex });
-	if (!Number.isFinite(Number(clientIndex))) {
-		return;
-	}
-
-	participantViewportByClientIndex.set(Number(clientIndex), {
-		width: sanitizePopupDimension(viewport?.width, POPUP_MIN_WIDTH_PX, POPUP_FALLBACK_WIDTH_PX),
-		height: sanitizePopupDimension(viewport?.height, POPUP_MIN_HEIGHT_PX, POPUP_FALLBACK_HEIGHT_PX)
-	});
-}
-
-function broadcastParticipantViewport(viewport) {
-	if (!browser.webfuseSession || typeof browser.webfuseSession.broadcastMessage !== "function") {
-		return;
-	}
-
-	browser.webfuseSession.broadcastMessage(safeStringify({
-		type: "bga_popup_viewport",
-		clientIndex: viewport?.clientIndex,
-		width: viewport?.width,
-		height: viewport?.height
-	}));
-}
-
-function broadcastActiveParticipantClientIndex(clientIndex) {
-	if (!browser.webfuseSession || typeof browser.webfuseSession.broadcastMessage !== "function") {
-		return;
-	}
-
-	browser.webfuseSession.broadcastMessage(safeStringify({
-		type: "bga_tab_control_changed",
-		clientIndex
-	}));
-	}
-
-function maybeSetSessionSizeForParticipantClientIndex(clientIndex) {
-	if (!isLocalParticipantHost()) {
-		return;
-	}
-
-	if (!browser.webfuseSession || typeof browser.webfuseSession.setScreenSize !== "function") {
-		return;
-	}
-
-	const viewport = participantViewportByClientIndex.get(Number(clientIndex));
-	if (!viewport) {
-		return;
-	}
-
-	try {
-		browser.webfuseSession.setScreenSize(viewport.width, viewport.height, false);
-	} catch (error) {
-		debugLog("[background-BGA] setScreenSize failed", clientIndex, error);
-	}
-}
-
-async function publishParticipantList() {
-	if (!browser.runtime || typeof browser.runtime.sendMessage !== "function") {
-		return;
-	}
-
-	await withTimeout(
-		Promise.resolve(browser.runtime.sendMessage(getParticipantListMessage())),
-		RUNTIME_SENDMESSAGE_TIMEOUT_MS,
-		"runtime.sendMessage(participant_list)"
-	).catch((error) => {
-		debugLog("[background-BGA] publishParticipantList skipped", String(error));
-	});
-}
-
-
-function getHostParticipant() {
-	const hostKey = getHostParticipantKey();
-	return hostKey ? participantsByKey.get(hostKey) ?? null : null;
-}
-
-function normalizeParticipantName(name) {
-	if (typeof name !== "string") {
-		return "";
-	}
-
-	return name.trim().toLowerCase();
-}
-
-function findParticipantByName(name) {
-	const targetName = normalizeParticipantName(name);
-	if (!targetName) {
+function resolveHostTab(sessionTabs, hostClientIndex, hostName) {
+	if (!Array.isArray(sessionTabs) || !sessionTabs.length) {
+		log("resolveHostTab: No tabs available to search");
 		return null;
 	}
 
-	for (const participant of participantsByKey.values()) {
-		if (normalizeParticipantName(participant?.name) === targetName) {
-			return participant;
+	if (Number.isFinite(hostClientIndex)) {
+		const byOwner = sessionTabs.find((tab) => getTabOwnerClientIndex(tab) === hostClientIndex);
+		if (byOwner) {
+			log("resolveHostTab: Found tab by owner index", hostClientIndex);
+			return byOwner;
 		}
 	}
 
-	return null;
+	if (hostName) {
+		const byNameHint = sessionTabs.find((tab) => {
+			const rawTitle = tab.title;
+			return typeof rawTitle === "string" && rawTitle.toLowerCase().includes(hostName);
+		});
+
+		if (byNameHint) {
+			log("resolveHostTab: Found tab by name hint", hostName);
+			return byNameHint;
+		}
+	}
+
+	log("resolveHostTab: No matching tab found, returning first available tab");
+	return sessionTabs[0];
 }
 
-async function transferTabControl(clientIndex) {
-	debugLog("[background-BGA] attempting to transfer tab control to client index", clientIndex);
-	if (!browser.webfuseSession || typeof browser.webfuseSession.transferTabControl !== "function") {
-		debugLog("[background-BGA] transferTabControl unavailable");
-		return false;
-	}
-
-	if (!Number.isFinite(Number(clientIndex))) {
-		debugLog("[background-BGA] transferTabControl invalid clientIndex", clientIndex);
-		return false;
-	}
-
-	try {
-		browser.webfuseSession.revokeTabControl();
-		const result = browser.webfuseSession.transferTabControl(Number(clientIndex));
-		if (result && typeof result.then === "function") {
-			await result;
-		}
-
-		debugLog("[background-BGA] transferTabControl succeeded", Number(clientIndex));
-		return true;
-	} catch (error) {
-		debugLog("[background-BGA] transferTabControl failed", Number(clientIndex), error);
-		return false;
-	}
+function createRequestId() {
+	return `host-title-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function passTabControlToNextParticipant() {
-	const participants = participantsSnapshot().filter((participant) => Boolean(participantKey(participant)));
-	if (!participants.length) {
-		activeParticipantKey = null;
-		await publishParticipantList();
-		debugLog("[background-BGA] no participants available for tab control");
-		return null;
+function requestHostTitleViaBroadcast(sessionApi, payload) {
+	if (!sessionApi || typeof sessionApi.broadcastMessage !== "function") {
+		log("requestHostTitleViaBroadcast: broadcastMessage method unavailable");
+		return Promise.resolve({ error: "broadcast_unavailable" });
 	}
 
-	const hostParticipant = getHostParticipant();
-	if (!hostParticipant) {
-		debugLog("[background-BGA] host participant unavailable");
-		return null;
-	}
+	const requestId = payload.requestId;
 
-	const hostParticipantKey = participantKey(hostParticipant);
-	const otherParticipants = participants.filter((participant) => participantKey(participant) !== hostParticipantKey);
-	if (!otherParticipants.length) {
-		activeParticipantKey = hostParticipantKey;
-		await publishParticipantList();
-		debugLog("[background-BGA] no non-host participant available for tab control");
-		return hostParticipant;
-	}
+	return new Promise((resolve) => {
+		const timeoutId = setTimeout(() => {
+			pendingHostTitleRequests.delete(requestId);
+			hostTitleDebug("host title request timed out", { requestId });
+			resolve({ error: "host_title_response_timeout" });
+		}, HOST_TITLE_REQUEST_TIMEOUT_MS);
 
-	const currentParticipantKey = activeParticipantKey;
-	const currentIsHost = currentParticipantKey === hostParticipantKey;
-	const nextParticipant = (currentIsHost || !currentParticipantKey)
-		? otherParticipants[0]
-		: hostParticipant;
-
-	const nextParticipantKey = participantKey(nextParticipant);
-	debugLog("[background-BGA] transfer target", {
-		activeParticipantKey,
-		hostParticipant: {
-			name: hostParticipant.name ?? null,
-			client_index: hostParticipant.client_index ?? null
-		},
-		nextParticipant: {
-			name: nextParticipant.name ?? null,
-			client_index: nextParticipant.client_index ?? null
-		},
-		participants
-	});
-
-	const didChangeControl = await transferTabControl(nextParticipant.client_index);
-
-	if (!didChangeControl) {
-		debugLog("[background-BGA] failed to pass tab control", nextParticipant);
-		return null;
-	}
-
-	activeParticipantKey = nextParticipantKey;
-	markPendingJoinAsControlled(nextParticipant);
-	broadcastActiveParticipantClientIndex(nextParticipant.client_index);
-	maybeSetSessionSizeForParticipantClientIndex(nextParticipant.client_index);
-	syncLocalPopupForActiveParticipantClientIndex(nextParticipant.client_index);
-	await publishParticipantList();
-	debugLog("[background-BGA] tab control passed", nextParticipant);
-	return nextParticipant;
-}
-
-async function passTabControlToParticipantName(hotseatPlayerName) {
-	const participant = findParticipantByName(hotseatPlayerName);
-	if (!participant) {
-		debugLog("[background-BGA] hotseat target participant not found", hotseatPlayerName);
-		if (browser.webfuseSession && typeof browser.webfuseSession.revokeTabControl === "function") {
-			try {
-				await Promise.resolve(browser.webfuseSession.revokeTabControl());
-				debugLog("[background-BGA] revoked tab control because hotseat target was not found");
-			} catch (error) {
-				debugLog("[background-BGA] failed to revoke tab control after missing hotseat target", error);
-			}
-		}
-		return null;
-	}
-
-	const participantClientIndex = getClientIndex(participant);
-	if (!Number.isFinite(Number(participantClientIndex))) {
-		debugLog("[background-BGA] hotseat target missing valid client index", participant);
-		return null;
-	}
-
-	const didChangeControl = await transferTabControl(participantClientIndex);
-	if (!didChangeControl) {
-		debugLog("[background-BGA] failed to pass tab control to hotseat target", participant);
-		return null;
-	}
-
-	activeParticipantKey = participantKey(participant);
-	markPendingJoinAsControlled(participant);
-	broadcastActiveParticipantClientIndex(participantClientIndex);
-	maybeSetSessionSizeForParticipantClientIndex(participantClientIndex);
-	syncLocalPopupForActiveParticipantClientIndex(participantClientIndex);
-	await publishParticipantList();
-	debugLog("[background-BGA] tab control passed to hotseat target", participant);
-	return participant;
-}
-
-async function revokeTabControlToHost() {
-	if (!browser.webfuseSession || typeof browser.webfuseSession.revokeTabControl !== "function") {
-		debugLog("[background-BGA] revokeTabControl unavailable");
-		return false;
-	}
-
-	try {
-		await Promise.resolve(browser.webfuseSession.revokeTabControl());
-		activeParticipantKey = getHostParticipantKey();
-		broadcastActiveParticipantClientIndex(0);
-		syncLocalPopupForActiveParticipantClientIndex(0);
-		await publishParticipantList();
-		debugLog("[background-BGA] tab control revoked to host");
-		return true;
-	} catch (error) {
-		debugLog("[background-BGA] revokeTabControl failed", error);
-		return false;
-	}
-}
-
-async function refreshParticipants(reason) {
-	debugLog("[background-BGA] refreshParticipants start", reason);
-
-	if (!browser.webfuseSession || typeof browser.webfuseSession.getParticipants !== "function") {
-		debugBroadcast("getParticipants unavailable", { reason });
-		return;
-	}
-
-	try {
-		const participants = await withTimeout(
-			Promise.resolve(browser.webfuseSession.getParticipants()),
-			GET_PARTICIPANTS_TIMEOUT_MS,
-			"getParticipants"
-		);
-		participantsByKey.clear();
-
-		for (const participant of participants) {
-			const key = participantKey(participant);
-			if (key) {
-				participantsByKey.set(key, participant);
-			}
-		}
-
-		if (activeParticipantKey && !participantsByKey.has(activeParticipantKey)) {
-			activeParticipantKey = null;
-		}
-
-		if (!activeParticipantKey) {
-			activeParticipantKey = getHostParticipantKey();
-		}
-
-		debugBroadcast("participants refreshed", { reason, count: participantsByKey.size });
-		await publishParticipantList();
-		debugLog("[background-BGA] refreshParticipants done", { reason, count: participantsByKey.size });
-	} catch (error) {
-		debugLog("[background-BGA] refreshParticipants failed", reason, error);
-		debugBroadcast("participants refresh failed", { reason, error: String(error) });
-	}
-}
-
-function parseSessionPayload(rawMessage) {
-	if (typeof rawMessage === "string") {
-		try {
-			return JSON.parse(rawMessage);
-		} catch {
-			return rawMessage;
-		}
-	}
-
-	if (
-		rawMessage
-		&& typeof rawMessage === "object"
-		&& rawMessage.payload
-		&& typeof rawMessage.payload === "object"
-		&& typeof rawMessage.payload.message === "string"
-	) {
-		try {
-			return JSON.parse(rawMessage.payload.message);
-		} catch {
-			return rawMessage.payload.message;
-		}
-	}
-
-	if (rawMessage && typeof rawMessage === "object" && typeof rawMessage.message === "string") {
-		try {
-			return JSON.parse(rawMessage.message);
-		} catch {
-			return rawMessage.message;
-		}
-	}
-
-	return rawMessage;
-}
-
-function applyJoinOrLeaveEvent(sessionMessage) {
-	if (!sessionMessage || typeof sessionMessage !== "object") {
-		return false;
-	}
-
-	if (sessionMessage.event_type === "participant_joined") {
-		const key = participantKey(sessionMessage);
-		if (key) {
-			participantsByKey.set(key, sessionMessage);
-			if (sessionMessage.self === true || key === getSelfParticipantKey()) {
-				pendingJoinedParticipantKeys.add(key);
-				forceOpenPopup();
-			}
-		}
-
-		debugBroadcast("participant joined", { participant: sessionMessage });
-		refreshParticipants("participant_joined");
-		return true;
-	}
-
-	if (sessionMessage.event_type === "participant_left") {
-		const key = participantKey(sessionMessage);
-		if (key) {
-			participantsByKey.delete(key);
-			pendingJoinedParticipantKeys.delete(key);
-			closePopupIfNoPendingJoins();
-		}
-
-		debugBroadcast("participant left", { participant: sessionMessage });
-		refreshParticipants("participant_left");
-		return true;
-	}
-
-	return false;
-}
-
-async function handleWebfuseMessage(rawMessage) {
-	debugLog("[background-BGA] handleWebfuseMessage received", rawMessage);
-	const parsed = parseSessionPayload(rawMessage);
-
-	if (applyJoinOrLeaveEvent(parsed)) {
-		return;
-	}
-
-	if (parsed && typeof parsed === "object" && parsed.type === "bga_popup_viewport") {
-		cacheParticipantViewport(parsed);
-		maybeSetSessionSizeForParticipantClientIndex(parsed.clientIndex);
-		return;
-	}
-
-	if (parsed && typeof parsed === "object" && parsed.type === "bga_tab_control_changed") {
-		syncLocalPopupForActiveParticipantClientIndex(parsed.clientIndex);
-		return;
-	}
-
-	if (parsed && typeof parsed === "object" && parsed.type === "bga_hotseat_detected") {
-		const hotseatPlayerName = typeof parsed.hotseatPlayerName === "string" ? parsed.hotseatPlayerName : null;
-		debugBroadcast("hotseat message received from content", {
-			pageUrl: parsed.pageUrl ?? null,
-			detector: parsed.detector ?? null,
-			detectorSource: parsed.source ?? null,
-			hotseatPlayerName
+		pendingHostTitleRequests.set(requestId, {
+			resolve,
+			timeoutId
 		});
 
 		try {
-			await withTimeout(
-				refreshParticipants("hotseat_msg_detected"),
-				REFRESH_PARTICIPANTS_TIMEOUT_MS,
-				"refreshParticipants(webfuse hotseat)"
-			);
-		} catch (error) {
-			debugLog("[background-BGA] hotseat refresh timed out (webfuse), proceeding with cached participants", error);
+			sessionApi.broadcastMessage(JSON.stringify(payload));
+			hostTitleDebug("host title broadcast sent", payload);
+		} catch (caughtError) {
+			clearTimeout(timeoutId);
+			pendingHostTitleRequests.delete(requestId);
+			resolve({ error: "broadcast_failed", detail: String(caughtError) });
 		}
-		const nextParticipant = hotseatPlayerName
-			? await passTabControlToParticipantName(hotseatPlayerName)
-			: await passTabControlToNextParticipant();
-
-		debugBroadcast("hotseat transfer attempted", {
-			trigger: "webfuseSession.on",
-			nextParticipant: nextParticipant ? {
-				name: nextParticipant.name ?? null,
-				client_index: nextParticipant.client_index ?? null
-			} : null
-		});
-		return;
-	}
-}
-
-async function handleRuntimeMessage(message) {
-	debugLog("[background-BGA] handleRuntimeMessage received", message);
-
-	if (message && typeof message === "object" && message.action === "popup_ready") {
-		resizePopupToViewport(message.popupSize);
-		cacheParticipantViewport(message.popupSize);
-		broadcastParticipantViewport(message.popupSize);
-		maybeSetSessionSizeForParticipantClientIndex(message.popupSize?.clientIndex);
-		await withTimeout(
-			refreshParticipants("popup_ready"),
-			REFRESH_PARTICIPANTS_TIMEOUT_MS,
-			"refreshParticipants(popup_ready)"
-		);
-		return getParticipantListMessage();
-	}
-
-	if (message && typeof message === "object" && message.action === "revoke_tab_control") {
-		const didRevoke = await revokeTabControlToHost();
-		return { ack: didRevoke ? "revoke_tab_control" : null };
-	}
-
-	const isContentHotseatMessage = Boolean(
-		message
-		&& typeof message === "object"
-		&& message.target === "background"
-		&& message.action === "hotseat sent"
-		&& message.from === "content"
-	);
-
-	if (!isContentHotseatMessage) {
-		return null;
-	}
-
-	const hotseatPlayerName = typeof message.hotseatPlayerName === "string" ? message.hotseatPlayerName : null;
-
-	debugLog("hotseat received");
-	try {
-		await withTimeout(
-			refreshParticipants("hotseat_msg_detected_runtime"),
-			REFRESH_PARTICIPANTS_TIMEOUT_MS,
-			"refreshParticipants(runtime hotseat)"
-		);
-	} catch (error) {
-		debugLog("[background-BGA] hotseat refresh timed out (runtime), proceeding with cached participants", error);
-	}
-	const nextParticipant = hotseatPlayerName
-		? await passTabControlToParticipantName(hotseatPlayerName)
-		: await passTabControlToNextParticipant();
-
-	debugBroadcast("hotseat message received from content", {
-		pageUrl: message.url ?? null,
-		detector: "div.hotseat_msg|div#hotseat_msg",
-		detectorSource: "runtime.sendMessage",
-		hotseatPlayerName,
-		nextParticipant: nextParticipant ? {
-			name: nextParticipant.name ?? null,
-			client_index: nextParticipant.client_index ?? null
-		} : null
 	});
-
-	return { ack: "hotseat received" };
 }
-
-function sanitizePopupDimension(value, minimum, fallback) {
-	const numericValue = Number(value);
-	if (!Number.isFinite(numericValue)) {
-		return fallback;
-	}
-
-	return Math.max(Math.round(numericValue), minimum);
-}
-
-function resizePopupToViewport(popupSize) {
-	if (!browser.browserAction || typeof browser.browserAction.resizePopup !== "function") {
-		debugLog("[background-BGA] browserAction.resizePopup unavailable");
-		return;
-	}
-
-	const width = sanitizePopupDimension(
-		popupSize?.width,
-		POPUP_MIN_WIDTH_PX,
-		POPUP_FALLBACK_WIDTH_PX
-	);
-	const height = sanitizePopupDimension(
-		popupSize?.height,
-		POPUP_MIN_HEIGHT_PX,
-		POPUP_FALLBACK_HEIGHT_PX
-	);
-	const shouldAddPhoneGutter = popupSize?.isPhoneLayout === true || popupSize?.isNarrowLayout === true;
-
-	try {
-		browser.browserAction.resizePopup(
-			shouldAddPhoneGutter ? width + POPUP_GUTTER_WIDTH_PX : width,
-			height
-		);
-	} catch (error) {
-		debugLog("[background-BGA] resizePopup failed", error);
-	}
-}
-
-function initializeBackgroundBGA() {
-	if (!browser.webfuseSession || !browser.webfuseSession.on || typeof browser.webfuseSession.on.addListener !== "function") {
-		debugLog("[background-BGA] webfuseSession.on is unavailable");
-		return;
-	}
-
-	debugBroadcast("background start");
-	resizePopupToViewport();
-	refreshParticipants("startup");
-
-	browser.webfuseSession.on.addListener((message) => {
-		handleWebfuseMessage(message);
-	});
-
-	if (browser.runtime && browser.runtime.onMessage && typeof browser.runtime.onMessage.addListener === "function") {
-		browser.runtime.onMessage.addListener((message) => {
-			return handleRuntimeMessage(message).catch((error) => {
-				debugLog("[background-BGA] handleRuntimeMessage error", error);
-				debugBroadcast("runtime message handling failed", { error: String(error) });
-				return null;
-			});
-		});
-	}
-
-	debugBroadcast("listener attached");
-}
-
-initializeBackgroundBGA();
