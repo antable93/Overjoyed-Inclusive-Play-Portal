@@ -238,7 +238,7 @@ async function ensureHuddleModeEnabled() {
     }
 
     if (!browser.webfuseSession || typeof browser.webfuseSession.toggleHuddleMode !== "function") {
-        console.warn("Failed to toggle huddle mode: webfuseSession.toggleHuddleMode is unavailable");
+        console.error("Failed to toggle huddle mode: webfuseSession.toggleHuddleMode is unavailable");
         return false;
     }
 
@@ -246,7 +246,7 @@ async function ensureHuddleModeEnabled() {
         huddleModeEnabled = await browser.webfuseSession.toggleHuddleMode();
         return huddleModeEnabled;
     } catch (err) {
-        console.error("Failed to toggle huddle mode:", err);
+        console.warn("Failed to toggle huddle mode:", err);
         return false;
     }
 }
@@ -398,11 +398,12 @@ function scheduleParticipantRefresh(clientIndex) {
     (async () => {
         try {
             const participants = await browser.webfuseSession.getParticipants();
+            const activeParticipants = participants.filter(p => p.online === true);
             const resolvedClientIndex = clientIndex ?? null;
             const previousParticipantNames = [...participantNames];
-            const me = participants.find(p => p.self === true);
+            const me = activeParticipants.find(p => p.self === true);
 
-            participantNames = participants.map(mapParticipantRecord);
+            participantNames = activeParticipants.map(mapParticipantRecord);
             myName = me ? me.name : null;
             myClientIndex = getParticipantClientIndex(me);
 
@@ -440,32 +441,15 @@ function handleParticipantLeft(message) {
     }
 
     const clientIndex = getParticipantClientIndex(message);
-    const departingNameFromMessage = getParticipantName(message);
-    const normalizedDepartingNameFromMessage = normalizeParticipantName(departingNameFromMessage);
 
-    const departingParticipant = participantNames.find((participant) => {
-        if (clientIndex !== null) {
-            return participant.client_index === clientIndex;
-        }
+    const departingParticipant = clientIndex !== null
+        ? participantNames.find(participant => participant.client_index === clientIndex)
+        : null;
 
-        return normalizeParticipantName(participant.name) === normalizedDepartingNameFromMessage;
-    });
-
-    const departingName = departingParticipant?.name ?? departingNameFromMessage ?? null;
+    const departingName = departingParticipant?.name ?? null;
     const normalizedDepartingName = normalizeParticipantName(departingName);
 
-    const previousParticipantCount = participantNames.length;
-    participantNames = participantNames.filter((participant) => {
-        if (clientIndex !== null && participant.client_index === clientIndex) {
-            return false;
-        }
-
-        if (normalizedDepartingName && normalizeParticipantName(participant.name) === normalizedDepartingName) {
-            return false;
-        }
-
-        return true;
-    });
+    participantNames = participantNames.filter(participant => participant.client_index !== clientIndex);
 
     if (normalizedDepartingName) {
         selectedPlayers = selectedPlayers.filter(
@@ -663,13 +647,14 @@ async function logParticipants() {
     try {
         const previousParticipantNames = [...participantNames];
         const participants = await browser.webfuseSession.getParticipants();
-        console.log("Fetched participants:", participants);
+        const activeParticipants = participants.filter(p => p.online === true);
+        console.log("Fetched participants:", activeParticipants);
 
-        participantNames = participants.map(mapParticipantRecord);
+        participantNames = activeParticipants.map(mapParticipantRecord);
 
 console.log(participantNames);
 
-        const me = participants.find(p => p.self === true);
+        const me = activeParticipants.find(p => p.self === true);
         myName = me ? me.name : null;
         myClientIndex = getParticipantClientIndex(me);
         await maybeOpenJoinTabForSelf(previousParticipantNames);

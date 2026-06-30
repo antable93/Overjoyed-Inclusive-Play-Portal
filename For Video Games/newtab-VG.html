@@ -355,6 +355,11 @@ body.non-host-newtab > * {
         <div class="stack">
           <p class="panelTitle">Available Participants</p>
           <select id="participantDropdown" size="8"></select>
+          <div id="participantPaginationControls" style="margin-top: 8px; display: flex; gap: 8px; align-items: center; justify-content: center;">
+            <button id="participantPrevButton" class="secondaryButton" style="padding: 4px 8px; font-size: 12px;">← Prev</button>
+            <span id="participantPageInfo" style="font-size: 12px; min-width: 80px; text-align: center;">Page 1</span>
+            <button id="participantNextButton" class="secondaryButton" style="padding: 4px 8px; font-size: 12px;">Next →</button>
+          </div>
         </div>
 
         <div class="orderButtons">
@@ -379,8 +384,8 @@ body.non-host-newtab > * {
             </label>
           <button id="forceDesktopButton" class="secondaryButton">Force Desktop</button>
           <button id="resetAutoButton" class="secondaryButton">Reset To Auto</button>
-          <button id="addFakePlayerButton" class="secondaryButton">Add Fake</button>
-          <button id="clearFakePlayersButton" class="secondaryButton">Clear Fakes</button>
+          <button id="addFakePlayerButton" class="secondaryButton">Add Bot</button>
+          <button id="clearFakePlayersButton" class="secondaryButton">Clear Bots</button>
         </div>
 
         <button id="passPopupButton">Change Players</button>
@@ -407,6 +412,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const OBS_PARTICIPANT_NAME = "obs";
   const widget = document.getElementById("participantWidget");
   const dropdown = document.getElementById("participantDropdown");
+  const participantPrevButton = document.getElementById("participantPrevButton");
+  const participantNextButton = document.getElementById("participantNextButton");
+  const participantPageInfo = document.getElementById("participantPageInfo");
   const orderList = document.getElementById("orderList");
   const emptyOrderState = document.getElementById("emptyOrderState");
   const forceHost = document.getElementById("forceHost");
@@ -428,18 +436,12 @@ document.addEventListener("DOMContentLoaded", () => {
   let availableParticipants = [];
   let selectedOrderIndex = -1;
   let participantRefreshTimer = null;
+  let currentParticipantPage = 0;
   let currentParticipantName = "";
   let playerModeOverrides = {};
   let removalFlashTimer = null;
-  let fakeParticipants = [];
+  let botParticipants = [];
 
-  function mergeFakeParticipants() {
-    fakeParticipants.forEach((name) => {
-      if (!availableParticipants.includes(name)) {
-        availableParticipants.push(name);
-      }
-    });
-  }
 
   function normalizeParticipantName(name) {
     return typeof name === "string" ? name.trim().toLowerCase() : "";
@@ -481,8 +483,13 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function syncSelectedNamesToParticipants() {
-    const availableSet = new Set(availableParticipants);
-    const nextSelectedNames = selectedNames.filter(name => availableSet.has(name));
+    const availableSet = new Set(availableParticipants.map(normalizeParticipantName));
+    const normalizedBots = new Set(botParticipants.map(normalizeParticipantName));
+    const nextSelectedNames = selectedNames.filter(name => {
+      const normalizedName = normalizeParticipantName(name);
+      // Keep if it's available OR if it's a bot player
+      return availableSet.has(normalizedName) || normalizedBots.has(normalizedName);
+    });
 
     if (nextSelectedNames.length !== selectedNames.length) {
       selectedNames = nextSelectedNames;
@@ -494,24 +501,42 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function prunePlayerModeOverridesToParticipants() {
     const availableSet = new Set(availableParticipants.map(name => normalizeParticipantName(name)));
+    const normalizedBots = new Set(botParticipants.map(normalizeParticipantName));
 
     playerModeOverrides = Object.fromEntries(
-      Object.entries(playerModeOverrides).filter(([name]) => availableSet.has(name))
+      Object.entries(playerModeOverrides).filter(([name]) => availableSet.has(name) || normalizedBots.has(name))
     );
   }
 
   function renderAvailableParticipants(selectedValue = dropdown.value) {
     const selectableParticipants = availableParticipants.filter(name => !selectedNames.includes(name));
-    dropdown.innerHTML = "";
+    const ITEMS_PER_PAGE = 7;
+    const totalPages = Math.max(1, Math.ceil(selectableParticipants.length / ITEMS_PER_PAGE));
+    
+    // Reset page if out of bounds
+    if (currentParticipantPage >= totalPages) {
+      currentParticipantPage = totalPages - 1;
+    }
 
-    selectableParticipants.forEach(name => {
+    const startIndex = currentParticipantPage * ITEMS_PER_PAGE;
+    const endIndex = startIndex + ITEMS_PER_PAGE;
+    const pageItems = selectableParticipants.slice(startIndex, endIndex);
+
+    dropdown.options.length = 0;
+
+    pageItems.forEach(name => {
       const option = document.createElement("option");
       option.value = name;
       option.textContent = name;
       dropdown.appendChild(option);
     });
 
-    if (selectedValue && selectableParticipants.includes(selectedValue)) {
+    // Update pagination controls - hide info, show/hide buttons based on availability
+    participantPageInfo.style.display = "none";
+    participantPrevButton.style.display = currentParticipantPage === 0 ? "none" : "block";
+    participantNextButton.style.display = currentParticipantPage === totalPages - 1 ? "none" : "block";
+
+    if (selectedValue && pageItems.includes(selectedValue)) {
       dropdown.value = selectedValue;
     }
   }
@@ -561,6 +586,10 @@ document.addEventListener("DOMContentLoaded", () => {
     forceDesktopButton.setAttribute("aria-pressed", String(isDesktopForced));
     resetAutoButton.classList.toggle("is-active", selectedPlayerMode === "auto" && Boolean(selectedPlayerName));
     resetAutoButton.setAttribute("aria-pressed", String(selectedPlayerMode === "auto" && Boolean(selectedPlayerName)));
+  }
+
+  function isBotParticipant(name) {
+    return botParticipants.some(bot => normalizeParticipantName(bot) === normalizeParticipantName(name));
   }
 
   function flashRemovalFeedback() {
@@ -668,6 +697,15 @@ openPopupButton.addEventListener("click", async () => {
       return;
     }
 
+    // Try to replace a bot with this real participant first
+    const firstBotIndex = selectedNames.findIndex(name => isBotParticipant(name));
+    if (firstBotIndex !== -1) {
+      selectedNames[firstBotIndex] = nextName;
+      selectedOrderIndex = firstBotIndex;
+      renderOrder();
+      return;
+    }
+
     if (selectedNames.length >= getMaxSelectable()) {
       alert(`You can select up to ${getMaxSelectable()} players.`);
       return;
@@ -683,11 +721,26 @@ openPopupButton.addEventListener("click", async () => {
       return;
     }
 
-    selectedNames.splice(selectedOrderIndex, 1);
-    if (!selectedNames.length) {
-      selectedOrderIndex = -1;
-    } else if (selectedOrderIndex >= selectedNames.length) {
-      selectedOrderIndex = selectedNames.length - 1;
+    // Check if there's a real participant below this position
+    const hasRealBelow = selectedNames.some((name, index) => 
+      index > selectedOrderIndex && !isBotParticipant(name)
+    );
+
+    if (hasRealBelow) {
+      // Replace with a bot instead of removing
+      const botName = `Bot ${selectedOrderIndex + 1}`;
+      if (!botParticipants.includes(botName)) {
+        botParticipants.push(botName);
+      }
+      selectedNames[selectedOrderIndex] = botName;
+    } else {
+      // No reals below, just remove
+      selectedNames.splice(selectedOrderIndex, 1);
+      if (!selectedNames.length) {
+        selectedOrderIndex = -1;
+      } else if (selectedOrderIndex >= selectedNames.length) {
+        selectedOrderIndex = selectedNames.length - 1;
+      }
     }
 
     renderOrder();
@@ -777,14 +830,14 @@ openPopupButton.addEventListener("click", async () => {
   });
 
   addFakePlayerButton.addEventListener("click", () => {
-    const nextNum = fakeParticipants.length + 1;
-    if (nextNum > 4 || selectedNames.length >= getMaxSelectable()) {
+    const botPosition = selectedNames.length + 1;
+    const maxBots = forceHost.checked ? 3 : 4;
+    if (botPosition > maxBots || selectedNames.length > getMaxSelectable()) {
       return;
     }
 
-    const name = `Player ${nextNum}`;
-    fakeParticipants.push(name);
-    availableParticipants.push(name);
+    const name = `Bot ${botPosition}`;
+    botParticipants.push(name);
     selectedNames.push(name);
     selectedOrderIndex = selectedNames.length - 1;
     renderAvailableParticipants();
@@ -792,19 +845,36 @@ openPopupButton.addEventListener("click", async () => {
   });
 
   clearFakePlayersButton.addEventListener("click", () => {
-    const normalizedFakes = new Set(fakeParticipants.map(normalizeParticipantName));
-    fakeParticipants = [];
+    const normalizedBots = new Set(botParticipants.map(normalizeParticipantName));
+    botParticipants = [];
     availableParticipants = availableParticipants.filter(
-      (name) => !normalizedFakes.has(normalizeParticipantName(name))
+      (name) => !normalizedBots.has(normalizeParticipantName(name))
     );
     selectedNames = selectedNames.filter(
-      (name) => !normalizedFakes.has(normalizeParticipantName(name))
+      (name) => !normalizedBots.has(normalizeParticipantName(name))
     );
     if (selectedOrderIndex >= selectedNames.length) {
       selectedOrderIndex = selectedNames.length - 1;
     }
     renderAvailableParticipants();
     renderOrder();
+  });
+
+  participantPrevButton.addEventListener("click", () => {
+    if (currentParticipantPage > 0) {
+      currentParticipantPage--;
+      renderAvailableParticipants();
+    }
+  });
+
+  participantNextButton.addEventListener("click", () => {
+    const selectableParticipants = availableParticipants.filter(name => !selectedNames.includes(name));
+    const ITEMS_PER_PAGE = 7;
+    const totalPages = Math.max(1, Math.ceil(selectableParticipants.length / ITEMS_PER_PAGE));
+    if (currentParticipantPage < totalPages - 1) {
+      currentParticipantPage++;
+      renderAvailableParticipants();
+    }
   });
 
     function renderOrder() {
@@ -824,18 +894,39 @@ openPopupButton.addEventListener("click", async () => {
       && !isObsParticipantName(name)
     ));
 
-    mergeFakeParticipants();
-
     const hadJoin = availableParticipants.some(name => (
       !previousAvailableParticipants.some(previousName => normalizeParticipantName(previousName) === normalizeParticipantName(name))
     ));
 
+    // Detect which selectedNames are no longer available and replace them with bots
+    // (but only if they're not already bots)
+    const availableSet = new Set(availableParticipants.map(name => normalizeParticipantName(name)));
+    const normalizedBotSet = new Set(botParticipants.map(normalizeParticipantName));
+    const departedIndices = [];
+    
+    selectedNames.forEach((name, index) => {
+      const normalizedName = normalizeParticipantName(name);
+      if (!availableSet.has(normalizedName) && !normalizedBotSet.has(normalizedName)) {
+        departedIndices.push(index);
+      }
+    });
+
+    // Replace each departed participant with a bot at their position
+    departedIndices.forEach((index) => {
+      const botName = `Bot ${index + 1}`;
+      if (!botParticipants.includes(botName)) {
+        botParticipants.push(botName);
+      }
+      selectedNames[index] = botName;
+    });
+
     syncSelectedNamesToParticipants();
     prunePlayerModeOverridesToParticipants();
+    currentParticipantPage = 0;
     renderAvailableParticipants();
     renderOrder();
 
-    if (hadJoin) {
+    if (hadJoin || departedIndices.length > 0) {
       flashJoinFeedback();
     }
   }
@@ -866,10 +957,11 @@ openPopupButton.addEventListener("click", async () => {
   async function refreshParticipants() {
     try {
       const participants = await browser.webfuseSession.getParticipants();
-      const me = participants.find(participant => participant.self === true);
+      const activeParticipants = participants.filter(p => p.online === true);
+      const me = activeParticipants.find(participant => participant.self === true);
       currentParticipantName = me ? me.name : "";
       syncHostUiVisibility();
-      applyParticipantList(participants.map(participant => participant.name));
+      applyParticipantList(activeParticipants.map(participant => participant.name));
     } catch (err) {
       console.error("Failed to refresh participants:", err);
     }
@@ -901,14 +993,18 @@ openPopupButton.addEventListener("click", async () => {
       return;
     }
 
-    if (message.action === "participant_left") {
-      removeParticipantEverywhere(message.name ?? message.participantName ?? message.participant?.name);
-      refreshParticipants();
+    if (message.action === "end_session") {
+      return openGoogle();
+    }
+  });
+
+  browser.webfuseSession.on.addListener((message) => {
+    if (!message || typeof message !== "object") {
       return;
     }
 
-    if (message.action === "end_session") {
-      return openGoogle();
+    if (message.event_type === "participant_joined" || message.event_type === "participant_left") {
+      refreshParticipants();
     }
   });
 

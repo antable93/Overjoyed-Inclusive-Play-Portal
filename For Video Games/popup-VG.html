@@ -899,16 +899,44 @@ document.addEventListener("DOMContentLoaded", () => {
   const ROT = 22.5 * Math.PI / 180;
   const inactiveCompassLabel = "inactive";
 
+  let quadrantN = "NORTH";
+  let quadrantNE = "NE";
+  let quadrantE = "EAST";
+  let quadrantSE = "SE";
+  let quadrantS = "SOUTH";
+  let quadrantSW = "SW";
+  let quadrantW = "WEST";
+  let quadrantNW = "NW";
+  let deadzoneUpper = "UPPER";
+  let deadzoneMiddle = "MIDDLE";
+  let deadzoneLower = "LOWER";
+  let useSafeZone = "off";
+
+  if(browser.webfuseSession.env.Game == "Mario Kart") {
+ quadrantN = "USE<br>ITEM";
+ quadrantNE = "RIGHT";
+ quadrantE = "inactive";
+ quadrantSE = "inactive";
+  quadrantS = "inactive";
+  quadrantSW = "inactive";
+  quadrantW = "inactive";
+  quadrantNW = "LEFT";
+  deadzoneUpper = "inactive";
+  deadzoneMiddle = "inactive";
+  deadzoneLower = "inactive";
+  useSafeZone = "off";
+  }
+
 function getCompassLabels() {
   return [
-    browser.webfuseSession.env.SE,
-    browser.webfuseSession.env.S,
-    browser.webfuseSession.env.SW,
-    browser.webfuseSession.env.W,
-    browser.webfuseSession.env.NW,
-    browser.webfuseSession.env.N,
-    browser.webfuseSession.env.NE,
-    browser.webfuseSession.env.E
+    quadrantSE,
+    quadrantS,
+    quadrantSW,
+    quadrantW,
+    quadrantNW,
+    quadrantN,
+    quadrantNE,
+    quadrantE
   ];
 }
 
@@ -923,15 +951,15 @@ function isOuterQuadrantEnabled(index) {
 
 function getDeadzoneLabel(zoneId) {
   if (zoneId === "upperDZ") {
-    return browser.webfuseSession.env.UPPER;
+    return deadzoneUpper;
   }
 
   if (zoneId === "middleDZ-inner") {
-    return browser.webfuseSession.env.MIDDLE;
+    return deadzoneMiddle;
   }
 
-  if (zoneId === "lowerDZ" && Object.prototype.hasOwnProperty.call(browser.webfuseSession.env, "LOWER")) {
-    return browser.webfuseSession.env.LOWER;
+  if (zoneId === "lowerDZ") {
+    return deadzoneLower;
   }
 
   return null;
@@ -1113,11 +1141,11 @@ function addExitLabel(x, y, text, compact = false) {
 
     // Center / Up / Down
     if (isDeadzoneEnabled("middleDZ-inner")) {
-      addSvgLabel(cx, cy, browser.webfuseSession.env.MIDDLE, "middleDZ-inner");
+      addSvgLabel(cx, cy, deadzoneMiddle, "middleDZ-inner");
     }
 
     if (isDeadzoneEnabled("upperDZ")) {
-      addSvgLabel(cx, cy - 45, browser.webfuseSession.env.UPPER, "upperDZ");
+      addSvgLabel(cx, cy - 45, deadzoneUpper, "upperDZ");
     }
 
     addExitLabel(cx, cy + 45, exitLabelText, !lowerDzEnabled);
@@ -1139,12 +1167,6 @@ function addExitLabel(x, y, text, compact = false) {
 
   window.rebuildOverjoyedLabels = buildLabels;
   buildLabels();
-});
-</script>
-
-
-<script>
-window.onload = async () => {
 
 const POPUP_GUTTER_WIDTH = 500;
 let lastLogicalViewport = null;
@@ -1205,7 +1227,7 @@ document.getElementById("closePopup").addEventListener("pointerup", async () => 
 
 window.addEventListener("beforeunload", teardownVideoBackdrop);
 
-    if (browser.webfuseSession.env.safeZone === "on") { document.getElementById("safeZone").style.strokeWidth = "3"; }
+    if (useSafeZone === "on") { document.getElementById("safeZone").style.strokeWidth = "3"; }
 
 
 const lowerDZ = document.getElementById("lowerDZ");
@@ -1271,11 +1293,16 @@ function resolveIsPhoneMode() {
 }
 
   let isPhone = resolveIsPhoneMode();
-  const initialScreenSize = await requestSessionScreenSize();
+  const initialScreenSize = screenSize();
 
 applyPopupViewport(initialScreenSize);
 browser.browserAction.setPopupStyles({backgroundColor: 'transparent', padding:'0px', margin:'0px' });
 browser.browserAction.setPopupPosition({ top: '0px', left: '0px' });
+
+async function screenSize() {
+  const initialScreenSize2 = await requestSessionScreenSize();
+  return initialScreenSize2;
+}
 
 function reopenPopupOnResize() {
   const popupController = browser.browserAction ?? browser.action;
@@ -1644,8 +1671,6 @@ document.addEventListener("touchend", () => {
 
   const square = document.getElementById('cursorSquare');
   const title = document.getElementById('title');
-  const labelGroup = document.getElementById('svgLabels');
-  const exitLabelOverlay = document.getElementById('exitLabelOverlay');
     let zoneId = null;
 
 function getDesktopExitHoldZoneId() {
@@ -3230,10 +3255,10 @@ function glowOff() {
 
     const currentZoneId = getZoneIdForPoint(squareX, squareY);
     const shouldSnapNorthFromNorthwest = currentZoneId === "outer4"
-      && browser.webfuseSession.env.NW === "LEFT"
+      && quadrantNW === "LEFT"
       && isZoneEnabled("outer5");
     const shouldSnapNorthFromNortheast = currentZoneId === "outer6"
-      && browser.webfuseSession.env.NE === "RIGHT"
+      && quadrantNE === "RIGHT"
       && isZoneEnabled("outer5");
 
     if (!shouldSnapNorthFromNorthwest && !shouldSnapNorthFromNortheast) {
@@ -4165,7 +4190,7 @@ document.addEventListener('touchmove', (e) => {
       }
     }
   }
-};
+});
 
 </script>
 
