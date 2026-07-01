@@ -1,6 +1,8 @@
-const TARGET_URL = "https://boardgamearena.com/16/flipseven?table=875722206&" + Date.now() + "#player";
+const TARGET_URL_FALLBACK = "https://boardgamearena.com/?" + Date.now() + "#player";
 const LOG_PREFIX = "[BGA Background]";
 const SOURCE_CODE_UPDATE_EVENT = "bga_source_code_update";
+const MOVE_NON_HOST_TABS = "MOVE_NON_HOST_TABS";
+const NAVIGATE_TARGET_URL_EVENT = "bga_navigate_target_url";
 const handledParticipantIndexes = new Set();
 
 // New variable for cross-tab syncing
@@ -29,6 +31,189 @@ function safeHasFunction(target, propertyName) {
 		error(`Failed to inspect session.${propertyName}`, caughtError);
 		return false;
 	}
+}
+
+function delay(ms) {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getParticipantName(participant) {
+	if (!participant || typeof participant !== "object") {
+		return null;
+	}
+
+	const nameKeys = ["name", "displayName", "username"];
+	for (const key of nameKeys) {
+		const value = participant[key];
+		if (typeof value === "string" && value.trim()) {
+			return value.trim();
+		}
+	}
+
+	return null;
+}
+
+function readNumericField(record, keys) {
+	if (!record || typeof record !== "object") {
+		return null;
+	}
+
+	for (const key of keys) {
+		const numericValue = Number(record[key]);
+		if (Number.isFinite(numericValue)) {
+			return numericValue;
+		}
+	}
+
+	return null;
+}
+
+function isSelfParticipant(record) {
+	if (!record || typeof record !== "object") {
+		return false;
+	}
+
+	return Boolean(
+		record.self === true ||
+		record.isSelf === true ||
+		record.is_self === true ||
+		record.me === true
+	);
+}
+
+function followParticipantByIndex(session, clientIndex) {
+	if (typeof clientIndex !== "number") {
+		throw new Error(`Invalid clientIndex: ${clientIndex}`);
+	}
+
+	if (safeHasFunction(session, "followParticipant")) {
+		session.followParticipant(clientIndex);
+		return;
+	}
+
+	if (safeHasFunction(session, "follow_participant")) {
+		session.follow_participant(clientIndex);
+		return;
+	}
+
+	throw new Error("No followParticipant/follow_participant method available on session API");
+}
+
+function ensurePlayerHash(targetUrl) {
+	const trimmed = typeof targetUrl === "string" ? targetUrl.trim() : "";
+	if (!trimmed) {
+		return "";
+	}
+
+	try {
+		const parsed = new URL(trimmed);
+		if (!parsed.hash || parsed.hash === "#") {
+			parsed.hash = "#player";
+		}
+		return parsed.toString();
+	} catch {
+		return trimmed;
+	}
+}
+
+async function moveNonHostTabsToTargetUrl(targetUrl) {
+	const normalizedTargetUrl = ensurePlayerHash(targetUrl);
+	if (!normalizedTargetUrl) {
+		throw new Error("targetUrl is required");
+	}
+
+	const session = getSessionApi();
+	if (!session) {
+		throw new Error("Webfuse Session API unavailable");
+	}
+
+	if (!safeHasFunction(session, "getParticipants")) {
+		throw new Error("Required session method is unavailable (getParticipants)");
+	}
+
+	if (!safeHasFunction(session, "broadcastMessage")) {
+		throw new Error("Required session method is unavailable (broadcastMessage)");
+	}
+
+	const participants = await session.getParticipants();
+	if (!Array.isArray(participants) || !participants.length) {
+		throw new Error("No participants available");
+	}
+
+	const selfParticipant = participants.find((participant) => isSelfParticipant(participant)) || null;
+	const selfClientIndex = getParticipantClientIndex(selfParticipant);
+	const hostHintParticipant = participants.find((participant) => participant?.host === true || participant?.isHost === true) || null;
+	const hostHintClientIndex = getParticipantClientIndex(hostHintParticipant);
+	const hostClientIndex = selfClientIndex !== null ? selfClientIndex : hostHintClientIndex;
+
+	const candidateParticipants = participants.filter((participant) => {
+		const participantClientIndex = getParticipantClientIndex(participant);
+		return participantClientIndex !== null;
+	});
+
+	const dedupedCandidates = [];
+	const seenIndexes = new Set();
+	for (const participant of candidateParticipants) {
+		const participantClientIndex = getParticipantClientIndex(participant);
+		if (participantClientIndex === null || seenIndexes.has(participantClientIndex)) {
+			continue;
+		}
+
+		seenIndexes.add(participantClientIndex);
+		dedupedCandidates.push(participant);
+	}
+
+	const nonHostParticipants = dedupedCandidates.filter((participant) => {
+		const participantClientIndex = getParticipantClientIndex(participant);
+		if (participantClientIndex === null) {
+			return false;
+		}
+
+		if (hostClientIndex === null) {
+			return true;
+		}
+
+		return participantClientIndex !== hostClientIndex;
+	});
+
+	if (!nonHostParticipants.length) {
+		throw new Error(
+			`No non-host participants resolved (participants=${participants.length}, hostClientIndex=${String(hostClientIndex)}, sample=${JSON.stringify(participants.slice(0, 3))})`
+		);
+	}
+
+	const targetClientIndexes = nonHostParticipants
+		.map((participant) => getParticipantClientIndex(participant))
+		.filter((value) => Number.isFinite(value));
+
+	session.broadcastMessage(JSON.stringify({
+		event_type: NAVIGATE_TARGET_URL_EVENT,
+		targetUrl: normalizedTargetUrl,
+		excludeClientIndex: hostClientIndex,
+		targetClientIndexes,
+		ts: Date.now(),
+		source: "background"
+	}));
+
+	if (selfClientIndex !== null) {
+		try {
+			followParticipantByIndex(session, selfClientIndex);
+		} catch (caughtError) {
+			warn("Failed to restore host follow participant after move", caughtError);
+		}
+	}
+
+	return {
+		hostClientIndex,
+		targetUrl: normalizedTargetUrl,
+		participantsTotal: participants.length,
+		nonHostTotal: nonHostParticipants.length,
+		moved: [],
+		failed: [],
+		dispatched: true,
+		dispatchMode: "relocate-broadcast",
+		targetClientIndexes
+	};
 }
 let latestSourceCode = null;
 let latestSourceCodeVersion = 0;
@@ -90,8 +275,8 @@ function handleSourceCodeSessionMessage(message) {
 	return true;
 }
 
-browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  try {
+runtime.onMessage.addListener((message) => {
+	try {
 		const messageType = message?.type;
 		console.log("[BG] Received:", messageType);
 
@@ -101,33 +286,57 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
 				broadcastSourceCodeUpdate(latestSourceCode);
 			}
 
-			sendResponse({
+			return {
 				ok: true,
 				changed: didChange,
 				version: latestSourceCodeVersion,
 				code: latestSourceCode
-			});
-			return true;
-    }
+			};
+		}
 
 		if (messageType === "GET_SOURCE_CODE") {
 			const rawSinceVersion = Number(message?.sinceVersion);
 			const sinceVersion = Number.isFinite(rawSinceVersion) ? rawSinceVersion : -1;
 			const changed = latestSourceCodeVersion > sinceVersion;
-      sendResponse({
-        changed,
+			return {
+				changed,
 				version: latestSourceCodeVersion,
-        code: changed ? latestSourceCode : null
-      });
+				code: changed ? latestSourceCode : null
+			};
+		}
 
-      return true;
-    }
+		if (messageType === MOVE_NON_HOST_TABS) {
+			const targetUrl = typeof message?.targetUrl === "string" ? message.targetUrl.trim() : "";
+			if (!targetUrl) {
+				return { ok: false, error: "targetUrl is required" };
+			}
 
-  } catch (err) {
-    console.error("[BG] Error:", err);
-		sendResponse({ error: String(err), code: null });
-		return true;
-  }
+			return (async () => {
+				try {
+					const result = await moveNonHostTabsToTargetUrl(targetUrl);
+					if (result.moved.length === 0 && result.failed.length > 0) {
+						return {
+							ok: false,
+							error: "openTab failed for all non-host participants",
+							details: result
+						};
+					}
+
+					return { ok: true, ...result };
+				} catch (caughtError) {
+					return {
+						ok: false,
+						error: caughtError instanceof Error ? caughtError.message : String(caughtError)
+					};
+				}
+			})();
+		}
+
+		return { ok: false, error: `Unsupported message type: ${String(messageType)}` };
+	} catch (err) {
+		console.error("[BG] Error:", err);
+		return { ok: false, error: String(err), code: null };
+	}
 });
 
 // --- INITIALIZATION ---
@@ -191,8 +400,13 @@ return;
 // --- CORE FUNCTIONS ---
 
 function getParticipantClientIndex(record) {
-	const rawClientIndex = record.clientIndex;
-	const numericClientIndex = Number(rawClientIndex);
+	const numericClientIndex = readNumericField(record, [
+		"clientIndex",
+		"client_index",
+		"ownerClientIndex",
+		"participantIndex",
+		"index"
+	]);
 	const result = Number.isFinite(numericClientIndex) ? numericClientIndex : null;
 	if (result === null) log("Failed to parse clientIndex from record:", record);
 	return result;
@@ -257,6 +471,53 @@ function getSessionTabSsid(tab) {
 	const rawSsid = tab.ssid;
 	const numericSsid = Number(rawSsid);
 	return Number.isFinite(numericSsid) ? numericSsid : null;
+}
+
+async function resolveJoinTargetUrlFromHostTab(session, participants) {
+	const fallbackTargetUrl = ensurePlayerHash(TARGET_URL_FALLBACK);
+
+	if (!session || typeof session !== "object") {
+		return fallbackTargetUrl;
+	}
+
+	if (safeHasFunction(session, "getActiveTab")) {
+		try {
+			const activeTab = await session.getActiveTab();
+			const activeTabUrl = getSessionTabUrl(activeTab);
+			const normalizedActiveUrl = ensurePlayerHash(activeTabUrl);
+			if (normalizedActiveUrl) {
+				return normalizedActiveUrl;
+			}
+		} catch (caughtError) {
+			warn("Failed to resolve active tab URL for join target", caughtError);
+		}
+	}
+
+	if (safeHasFunction(session, "getTabs")) {
+		try {
+			const tabs = await session.getTabs();
+			if (Array.isArray(tabs) && tabs.length) {
+				const selfParticipant = Array.isArray(participants)
+					? participants.find((currentParticipant) => isSelfParticipant(currentParticipant))
+					: null;
+				const selfClientIndex = getParticipantClientIndex(selfParticipant);
+
+				const selfOwnedTab = Number.isFinite(selfClientIndex)
+					? tabs.find((tab) => getTabOwnerClientIndex(tab) === selfClientIndex)
+					: null;
+				const candidateTab = selfOwnedTab || tabs[0];
+				const candidateUrl = getSessionTabUrl(candidateTab);
+				const normalizedCandidateUrl = ensurePlayerHash(candidateUrl);
+				if (normalizedCandidateUrl) {
+					return normalizedCandidateUrl;
+				}
+			}
+		} catch (caughtError) {
+			warn("Failed to resolve tabs URL for join target", caughtError);
+		}
+	}
+
+	return fallbackTargetUrl;
 }
 
 function normalizeUrlForComparison(rawUrl) {
@@ -366,9 +627,10 @@ async function triggerJoinAutomation(session, participant, source) {
 			warn("Could not resolve self participant from participants list");
 		}
 
-		log("Opening target tab for everyone", TARGET_URL);
-		await session.openTab(TARGET_URL);
-		log("Target tab open requested successfully", TARGET_URL);
+		const joinTargetUrl = await resolveJoinTargetUrlFromHostTab(session, participants);
+		log("Opening target tab for everyone", joinTargetUrl);
+		await session.openTab(joinTargetUrl);
+		log("Target tab open requested successfully", joinTargetUrl);
 	} catch (caughtError) {
 		handledParticipantIndexes.delete(clientIndex);
 		error("Join automation failed", { source, clientIndex, caughtError });
@@ -443,9 +705,13 @@ function getSessionApiForHostLookup() {
 }
 
 function getParticipantClientIndex(record) {
-	const rawClientIndex = record.clientIndex;
-	const numericClientIndex = Number(rawClientIndex);
-	return Number.isFinite(numericClientIndex) ? numericClientIndex : null;
+	return readNumericField(record, [
+		"clientIndex",
+		"client_index",
+		"ownerClientIndex",
+		"participantIndex",
+		"index"
+	]);
 }
 
 function resolveHostParticipant(participants) {
@@ -493,9 +759,12 @@ function getSessionTabs(sessionApi) {
 }
 
 function getTabOwnerClientIndex(tab) {
-	const raw = tab.ownerClientIndex;
-	const numeric = Number(raw);
-	return Number.isFinite(numeric) ? numeric : null;
+	return readNumericField(tab, [
+		"ownerClientIndex",
+		"owner_client_index",
+		"clientIndex",
+		"client_index"
+	]);
 }
 
 function getTabUrl(tab) {
