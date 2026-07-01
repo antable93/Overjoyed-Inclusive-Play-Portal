@@ -3,10 +3,6 @@
   const ACTION_BUTTON_CLICK_EVENT = "bga_action_button_click";
   const ACTION_BUTTON_RESULT_EVENT = "bga_action_button_result";
   const HOTSEAT_PLAYER_TURN_EVENT = "bga_hotseat_player_turn";
-  const MOVE_NON_HOST_TABS = "MOVE_NON_HOST_TABS";
-  const NAVIGATE_TARGET_URL_EVENT = "bga_navigate_target_url";
-  const HOST_HOTSEAT_POLL_MS = 750;
-  const SOURCE_SNAPSHOT_INTERVAL_MS = 1000;
   const isTarget = window.location.href.endsWith("#player");
   let lastSourcePageTitleCode = null;
   let latestBroadcastPageTitleCode = null;
@@ -14,11 +10,8 @@
   let lastAppliedTargetPageTitleCode = null;
   let actionButtonMirrorInstalled = false;
   let hotseatListenerInstalled = false;
-  let hostMoveUiInstalled = false;
-  let hostEndSessionButtonInstalled = false;
   let lastBroadcastHotseatPlayerName = null;
   let latestHotseatPlayerName = null;
-  let sourceSnapshotInFlight = false;
   console.log(`[BGA-Content] Initialization: ${isTarget ? "TARGET" : "SOURCE"} mode active.`);
 
   function parseSessionMessage(message) {
@@ -150,61 +143,6 @@
     return null;
   }
 
-  function getParticipantClientIndex(record) {
-    if (!record || typeof record !== "object") {
-      return null;
-    }
-
-    const numericCandidateFields = [
-      "clientIndex",
-      "client_index",
-      "ownerClientIndex",
-      "participantIndex",
-      "index"
-    ];
-
-    for (const field of numericCandidateFields) {
-      const numericValue = Number(record[field]);
-      if (Number.isFinite(numericValue)) {
-        return numericValue;
-      }
-    }
-
-    return null;
-  }
-
-  function isSelfParticipant(record) {
-    if (!record || typeof record !== "object") {
-      return false;
-    }
-
-    return Boolean(
-      record.self === true ||
-      record.isSelf === true ||
-      record.is_self === true ||
-      record.me === true
-    );
-  }
-
-  async function getCurrentClientIndex() {
-    const session = browser?.webfuseSession;
-    if (typeof session?.getParticipants !== "function") {
-      return null;
-    }
-
-    try {
-      const participants = await session.getParticipants();
-      if (!Array.isArray(participants)) {
-        return null;
-      }
-
-      const selfParticipant = participants.find((participant) => isSelfParticipant(participant)) || null;
-      return getParticipantClientIndex(selfParticipant);
-    } catch {
-      return null;
-    }
-  }
-
   async function getCurrentTargetParticipantName() {
     const session = browser?.webfuseSession;
     if (typeof session?.getParticipants === "function") {
@@ -225,23 +163,6 @@
     return getCurrentTargetParticipantNameFromDom();
   }
 
-  function setTargetPageMainTitleWrapVisible(isVisible) {
-    const pageMainTitleWrap = document.querySelector("#page-title #pagemaintitle_wrap") || document.querySelector("#pagemaintitle_wrap");
-    if (!pageMainTitleWrap) {
-      return false;
-    }
-
-    if (isVisible) {
-      pageMainTitleWrap.style.removeProperty("display");
-      pageMainTitleWrap.hidden = false;
-      return true;
-    }
-
-    pageMainTitleWrap.style.setProperty("display", "none", "important");
-    pageMainTitleWrap.hidden = true;
-    return true;
-  }
-
   async function unhideTargetPageTitleForMatchingParticipant(hotseatPlayerName) {
     const myName = await getCurrentTargetParticipantName();
 
@@ -252,16 +173,18 @@
 
     const isMatch = arePlayerNamesEquivalent(hotseatPlayerName, myName);
     if (!isMatch) {
-      setTargetPageMainTitleWrapVisible(false);
-      console.log("[BGA-Content] Hotseat mismatch; hid #pagemaintitle_wrap.", {
+      pageTitle.style.setProperty("display", "none", "important");
+      pageTitle.hidden = true;
+      console.log("[BGA-Content] Hotseat mismatch; hid #page-title.", {
         hotseatPlayerName,
         participantName: myName
       });
       return false;
     }
 
-    setTargetPageMainTitleWrapVisible(true);
-    console.log("[BGA-Content] Hotseat match; unhid #pagemaintitle_wrap for participant:", myName);
+    pageTitle.style.setProperty("display", "block", "important");
+    pageTitle.hidden = false;
+    console.log("[BGA-Content] Hotseat match; unhid #page-title for participant:", myName);
     return true;
   }
 
@@ -304,70 +227,10 @@
     return true;
   }
 
-  function handleNavigateTargetUrlBroadcast(message) {
-    const payload = parseSessionMessage(message);
-    if (!payload || typeof payload !== "object" || payload.event_type !== NAVIGATE_TARGET_URL_EVENT) {
-      return false;
-    }
-
-    if (!isTarget) {
-      return true;
-    }
-
-    const targetUrl = typeof payload.targetUrl === "string" ? payload.targetUrl : "";
-    if (!targetUrl) {
-      return true;
-    }
-
-    const normalizedTargetUrl = ensurePlayerHash(targetUrl);
-    const excludedClientIndex = Number(payload.excludeClientIndex);
-    const targetClientIndexes = Array.isArray(payload.targetClientIndexes)
-      ? payload.targetClientIndexes.map((value) => Number(value)).filter((value) => Number.isFinite(value))
-      : null;
-
-    void (async () => {
-      const session = browser?.webfuseSession;
-      if (typeof session?.relocate !== "function") {
-        console.warn("[BGA-Content] relocate unavailable; cannot apply target navigation broadcast.");
-        return;
-      }
-
-      const selfClientIndex = await getCurrentClientIndex();
-      if (Number.isFinite(excludedClientIndex) && Number.isFinite(selfClientIndex) && excludedClientIndex === selfClientIndex) {
-        return;
-      }
-
-      if (Array.isArray(targetClientIndexes) && targetClientIndexes.length && Number.isFinite(selfClientIndex)) {
-        if (!targetClientIndexes.includes(selfClientIndex)) {
-          return;
-        }
-      }
-
-      if (window.location.href !== normalizedTargetUrl) {
-        console.log("[BGA-Content] Applying broadcast target navigation:", {
-          normalizedTargetUrl,
-          selfClientIndex,
-          excludedClientIndex
-        });
-
-        try {
-          await session.relocate(normalizedTargetUrl, false);
-        } catch (err) {
-          console.warn("[BGA-Content] relocate failed for broadcast target navigation:", err);
-        }
-      }
-    })();
-
-    return true;
-  }
-
   function installHostHotseatListener() {
     if (isTarget || hotseatListenerInstalled) {
       return;
     }
-
-    const observedHotseatNodes = new WeakSet();
-    let publishQueued = false;
 
     const publishCurrentHotseatState = () => {
       const hotseatName = getHotseatActivePlayerName();
@@ -384,298 +247,25 @@
       broadcastHotseatTurn(hotseatName);
     };
 
-    const queuePublish = () => {
-      if (publishQueued) {
-        return;
-      }
-
-      publishQueued = true;
-      setTimeout(() => {
-        publishQueued = false;
-        publishCurrentHotseatState();
-      }, 50);
-    };
-
     const observer = new MutationObserver(() => {
-      queuePublish();
+      publishCurrentHotseatState();
     });
 
-    const observeHotseatNode = (node, options) => {
-      if (!(node instanceof Node) || observedHotseatNodes.has(node)) {
-        return;
-      }
-
-      observer.observe(node, options);
-      observedHotseatNodes.add(node);
-    };
-
-    const attachHotseatObservers = () => {
-      const hotseatMask = document.querySelector("#hotseat_mask");
-      const hotseatNameContainer = document.querySelector("#hotseat_mask_player_name");
-
-      observeHotseatNode(hotseatMask, {
-        attributes: true,
-        attributeFilter: ["style", "class", "hidden"]
-      });
-
-      observeHotseatNode(hotseatNameContainer, {
-        subtree: true,
-        childList: true,
-        characterData: true
-      });
-    };
-
-    const hotseatMountObserver = new MutationObserver(() => {
-      attachHotseatObservers();
-      queuePublish();
-    });
-
-    hotseatMountObserver.observe(document.documentElement, {
+    observer.observe(document.documentElement, {
       subtree: true,
-      childList: true
+      childList: true,
+      attributes: true,
+      characterData: true,
+      attributeFilter: ["style", "class", "hidden"]
     });
-
-    attachHotseatObservers();
 
     setInterval(() => {
-      attachHotseatObservers();
       publishCurrentHotseatState();
-    }, HOST_HOTSEAT_POLL_MS);
+    }, 500);
 
     hotseatListenerInstalled = true;
     publishCurrentHotseatState();
     console.log("[BGA-Content] Host hotseat listener installed.");
-  }
-
-  function buildDefaultPlayerTargetUrl() {
-    try {
-      const url = new URL(window.location.href);
-      url.hash = "#player";
-      return url.toString();
-    } catch {
-      return window.location.href;
-    }
-  }
-
-  function isValidHttpUrl(urlValue) {
-    try {
-      const parsed = new URL(urlValue);
-      return parsed.protocol === "http:" || parsed.protocol === "https:";
-    } catch {
-      return false;
-    }
-  }
-
-  function ensurePlayerHash(urlValue) {
-    try {
-      const parsed = new URL(urlValue);
-      if (!parsed.hash || parsed.hash === "#") {
-        parsed.hash = "#player";
-      }
-      return parsed.toString();
-    } catch {
-      return urlValue;
-    }
-  }
-
-  function installHostMoveTabsUi() {
-    if (isTarget || hostMoveUiInstalled) {
-      return;
-    }
-
-    const root = document.createElement("div");
-    root.id = "bga-host-tab-mover-ui";
-    root.style.cssText = [
-      "position:fixed",
-      "bottom:10px",
-      "left:50%",
-      "transform:translateX(-50%)",
-      "z-index:2147483647",
-      "display:flex",
-      "align-items:center",
-      "gap:8px",
-      "padding:8px 10px",
-      "background:#111827",
-      "border:1px solid #374151",
-      "border-radius:10px",
-      "box-shadow:0 8px 24px rgba(0,0,0,0.25)",
-      "font:12px/1.2 system-ui,Segoe UI,sans-serif",
-      "color:#f9fafb"
-    ].join(";");
-
-    const controls = document.createElement("div");
-    controls.style.cssText = "display:flex; align-items:center; gap:8px;";
-
-    const toggleButton = document.createElement("button");
-    toggleButton.type = "button";
-    toggleButton.textContent = "Hide";
-    toggleButton.style.cssText = [
-      "padding:6px 8px",
-      "border-radius:6px",
-      "border:1px solid #6b7280",
-      "background:#1f2937",
-      "color:#f3f4f6",
-      "cursor:pointer"
-    ].join(";");
-
-    let isCollapsed = false;
-    const applyCollapsedState = () => {
-      controls.style.display = isCollapsed ? "none" : "flex";
-      toggleButton.textContent = isCollapsed ? "Show" : "Hide";
-      root.style.padding = isCollapsed ? "6px 8px" : "8px 10px";
-    };
-
-    const label = document.createElement("span");
-    label.textContent = "Move non-host tabs:";
-
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = buildDefaultPlayerTargetUrl();
-    input.placeholder = "https://...#player";
-    input.style.cssText = [
-      "min-width:520px",
-      "max-width:60vw",
-      "padding:6px 8px",
-      "border-radius:6px",
-      "border:1px solid #6b7280",
-      "background:#0b1220",
-      "color:#f3f4f6"
-    ].join(";");
-
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "Move";
-    button.style.cssText = [
-      "padding:6px 10px",
-      "border-radius:6px",
-      "border:1px solid #2563eb",
-      "background:#2563eb",
-      "color:white",
-      "cursor:pointer"
-    ].join(";");
-
-    const status = document.createElement("span");
-    status.style.cssText = "max-width:36vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#93c5fd;";
-
-    const setStatus = (text, isError = false) => {
-      status.textContent = text;
-      status.style.color = isError ? "#fca5a5" : "#93c5fd";
-    };
-
-    button.addEventListener("click", async () => {
-      const rawTargetUrl = input.value.trim();
-      const targetUrl = ensurePlayerHash(rawTargetUrl);
-      input.value = targetUrl;
-
-      if (!isValidHttpUrl(targetUrl)) {
-        setStatus("Invalid URL", true);
-        return;
-      }
-
-      button.disabled = true;
-      setStatus("Moving...");
-
-      try {
-        const response = await browser.runtime.sendMessage({
-          type: MOVE_NON_HOST_TABS,
-          targetUrl
-        });
-
-        if (!response) {
-          setStatus("Failed: no response from background worker", true);
-          return;
-        }
-
-        if (typeof response !== "object") {
-          setStatus("Failed: invalid background response (non-object)", true);
-          console.warn("[BGA-Content] Move non-host tabs received malformed response:", response);
-          return;
-        }
-
-        if (response.ok !== true) {
-          const firstDetailedError = response?.details?.failed?.[0]?.error;
-          const explicitError = typeof response?.error === "string" ? response.error : "";
-          const fallbackDetails = JSON.stringify(response);
-          setStatus(`Failed: ${explicitError || firstDetailedError || "background returned failure without error details"}`, true);
-          console.warn("[BGA-Content] Move non-host tabs failed:", response);
-          if (!explicitError && !firstDetailedError) {
-            console.warn("[BGA-Content] Failure details payload:", fallbackDetails);
-          }
-          return;
-        }
-
-        if (response.dispatched === true) {
-          const dispatchedCount = Number.isFinite(Number(response.nonHostTotal)) ? Number(response.nonHostTotal) : 0;
-          setStatus(`Dispatched to ${dispatchedCount} non-host tabs`);
-          console.log("[BGA-Content] Move non-host tabs dispatched:", response);
-          return;
-        }
-
-        const movedCount = Array.isArray(response.moved) ? response.moved.length : 0;
-        const failedCount = Array.isArray(response.failed) ? response.failed.length : 0;
-        setStatus(`Done. moved=${movedCount}, failed=${failedCount}`);
-        console.log("[BGA-Content] Move non-host tabs result:", response);
-      } catch (err) {
-        setStatus(`Failed: ${err instanceof Error ? err.message : String(err)}`, true);
-      } finally {
-        button.disabled = false;
-      }
-    });
-
-    toggleButton.addEventListener("click", () => {
-      isCollapsed = !isCollapsed;
-      applyCollapsedState();
-    });
-
-    controls.append(label, input, button, status);
-    root.append(toggleButton, controls);
-    applyCollapsedState();
-    document.documentElement.appendChild(root);
-    hostMoveUiInstalled = true;
-    console.log("[BGA-Content] Host move-tabs UI installed.");
-  }
-
-  function installHostEndSessionButton() {
-    if (isTarget || hostEndSessionButtonInstalled) {
-      return;
-    }
-
-    const endSessionButton = document.createElement("button");
-    endSessionButton.type = "button";
-    endSessionButton.id = "bga-host-end-session-button";
-    endSessionButton.textContent = "End Session";
-    endSessionButton.style.cssText = [
-      "position:fixed",
-      "right:10px",
-      "bottom:10px",
-      "z-index:2147483647",
-      "padding:10px 14px",
-      "border-radius:10px",
-      "border:1px solid #b91c1c",
-      "background:#dc2626",
-      "box-shadow:0 8px 24px rgba(0,0,0,0.25)",
-      "font:12px/1.2 system-ui,Segoe UI,sans-serif",
-      "color:#ffffff",
-      "cursor:pointer"
-    ].join(";");
-
-    endSessionButton.addEventListener("click", () => {
-      const session = browser?.webfuseSession;
-      if (typeof session?.end !== "function") {
-        console.warn("[BGA-Content] end unavailable; cannot end session from host button.");
-        return;
-      }
-
-      try {
-        session.end();
-      } catch (err) {
-        console.error("[BGA-Content] Failed to end session from host button:", err);
-      }
-    });
-
-    document.documentElement.appendChild(endSessionButton);
-    hostEndSessionButtonInstalled = true;
-    console.log("[BGA-Content] Host end-session button installed.");
   }
 
   function normalizeActionLabel(label) {
@@ -991,10 +581,6 @@
         return;
       }
 
-      if (handleNavigateTargetUrlBroadcast(message)) {
-        return;
-      }
-
       if (handleActionButtonResultBroadcast(message)) {
         return;
       }
@@ -1101,14 +687,7 @@ template.innerHTML = domSnapshot
     //console.log("[BGA-Content] Starting source tab interval (5s).");
     installSourceCodeBroadcastListener();
     installHostHotseatListener();
-    installHostMoveTabsUi();
-    installHostEndSessionButton();
     setInterval(async () => {
-      if (sourceSnapshotInFlight) {
-        return;
-      }
-
-      sourceSnapshotInFlight = true;
       try {
         //console.log("[BGA-Content] Requesting domSnapshot...");
         const domSnapshot = await browser.webfuseSession.automation.see.domSnapshot({
@@ -1139,16 +718,13 @@ template.innerHTML = domSnapshot
         }
       } catch (err) {
         console.error("[BGA-Content] Error during source tab loop:", err);
-      } finally {
-        sourceSnapshotInFlight = false;
       }
-    }, SOURCE_SNAPSHOT_INTERVAL_MS);
+    }, 1000);
   } else {
     // TARGET TAB: Replace the page-title every 1 second
     //console.log("[BGA-Content] Starting target tab interval (1s).");
     installSourceCodeBroadcastListener();
     installTargetActionButtonMirror();
-    setTargetPageMainTitleWrapVisible(false);
     setInterval(async () => {
       try {
         //console.log("[BGA-Content] Requesting source code from background...");
@@ -1193,8 +769,6 @@ template.innerHTML = domSnapshot
           lastAppliedTargetPageTitleCode = sourceCode;
           if (latestHotseatPlayerName) {
             void unhideTargetPageTitleForMatchingParticipant(latestHotseatPlayerName);
-          } else {
-            setTargetPageMainTitleWrapVisible(false);
           }
           //console.log("[BGA-Content] SUCCESS: Replaced #page-title with source code.");
         }
