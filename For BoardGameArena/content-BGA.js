@@ -3,16 +3,177 @@
   const ACTION_BUTTON_CLICK_EVENT = "bga_action_button_click";
   const ACTION_BUTTON_RESULT_EVENT = "bga_action_button_result";
   const HOTSEAT_PLAYER_TURN_EVENT = "bga_hotseat_player_turn";
-  const isTarget = window.location.href.endsWith("#player");
+  const MOVE_NON_HOST_TABS = "MOVE_NON_HOST_TABS";
+  const NAVIGATE_TARGET_URL_EVENT = "bga_navigate_target_url";
+  const ACTION_BUTTON_SELECTOR = "#page-title #generalactions [wf-id], #page-title #generalactions a, #page-title #generalactions button, #page-title #generalactions .action-button";
+  const DEBUG_OVERLAY_ENABLED = false;
+  const HOST_HOTSEAT_POLL_MS = 750;
+  const SOURCE_SNAPSHOT_INTERVAL_MS = 1000;
+  const ACCESSIBLE_DOCUMENTS_CACHE_MS = 1500;
+  function isPlayerTabUrl(urlValue = window.location.href) {
+    try {
+      const parsed = new URL(urlValue);
+      return /^#player(?:$|[/?&=:-])/i.test(parsed.hash || "");
+    } catch {
+      return /#player(?:$|[/?&=:-])/i.test(String(urlValue));
+    }
+  }
+
+  const isTarget = (() => {
+    if (isPlayerTabUrl()) {
+      return true;
+    }
+
+    try {
+      return isPlayerTabUrl(window.top?.location?.href || "");
+    } catch {
+      return false;
+    }
+  })();
+  const isTopLevelContext = (() => {
+    try {
+      return window.top === window.self;
+    } catch {
+      return true;
+    }
+  })();
   let lastSourcePageTitleCode = null;
   let latestBroadcastPageTitleCode = null;
   let lastKnownSourceCodeVersion = -1;
   let lastAppliedTargetPageTitleCode = null;
   let actionButtonMirrorInstalled = false;
+  let actionButtonMirrorReattachTimer = null;
   let hotseatListenerInstalled = false;
+  let hostMoveUiInstalled = false;
+  let hostEndSessionButtonInstalled = false;
   let lastBroadcastHotseatPlayerName = null;
   let latestHotseatPlayerName = null;
-  console.log(`[BGA-Content] Initialization: ${isTarget ? "TARGET" : "SOURCE"} mode active.`);
+  let lastResolvedTargetParticipantName = null;
+  let sourceSnapshotInFlight = false;
+  let cachedAccessibleDocuments = null;
+  let cachedAccessibleDocumentsExpiresAt = 0;
+  console.log(`[BGA-Content] Initialization: ${isTarget ? "TARGET" : "SOURCE"} mode active. top=${isTopLevelContext}`);
+
+  function hasLocalPageTitleScope() {
+    return Boolean(document.querySelector("#page-title, #pagemaintitle_wrap"));
+  }
+
+  function hasLocalHotseatScope() {
+    return Boolean(document.querySelector("#hotseat_mask, #hotseat_mask_player_name"));
+  }
+
+  const debugState = {
+    mode: isTarget ? "target" : "host",
+    isTopLevelContext,
+    hostHotseatRaw: "",
+    hostHotseatCanonical: "",
+    targetParticipantRaw: "",
+    targetParticipantCanonical: "",
+    receivedHotseatRaw: "",
+    lastMatch: null,
+    lastDecision: "",
+    actionTargetCapturedCount: 0,
+    actionTargetBroadcastCount: 0,
+    actionHostReceivedCount: 0,
+    actionAnyClickCount: 0,
+    actionLastWfId: "",
+    actionLastLabel: "",
+    actionLastClickId: "",
+    updatedAt: ""
+  };
+
+  let debugOverlayElement = null;
+  let debugRelayListenerInstalled = false;
+
+  function relayDebugPatchToTop(patch) {
+    if (isTopLevelContext) {
+      return;
+    }
+
+    try {
+      window.top.postMessage({
+        __bgaDebugPatch: patch
+      }, "*");
+    } catch {
+      // Best effort relay.
+    }
+  }
+
+  function installDebugRelayListener() {
+    if (!isTopLevelContext || debugRelayListenerInstalled) {
+      return;
+    }
+
+    window.addEventListener("message", (event) => {
+      const data = event?.data;
+      if (!data || typeof data !== "object" || !data.__bgaDebugPatch || typeof data.__bgaDebugPatch !== "object") {
+        return;
+      }
+
+      updateDebugOverlay(data.__bgaDebugPatch);
+    });
+
+    debugRelayListenerInstalled = true;
+  }
+
+  function updateDebugOverlay(patch = {}) {
+    if (!DEBUG_OVERLAY_ENABLED) {
+      return;
+    }
+
+    Object.assign(debugState, patch, {
+      updatedAt: new Date().toLocaleTimeString()
+    });
+
+    if (!isTopLevelContext) {
+      relayDebugPatchToTop(patch);
+      return;
+    }
+
+    if (!debugOverlayElement) {
+      const overlay = document.createElement("div");
+      overlay.id = "bga-hotseat-debug-overlay";
+      overlay.style.cssText = [
+        "position:fixed",
+        "left:10px",
+        "bottom:10px",
+        "z-index:2147483647",
+        "max-width:40vw",
+        "padding:8px 10px",
+        "border:1px solid #2563eb",
+        "border-radius:8px",
+        "background:rgba(15,23,42,0.92)",
+        "color:#dbeafe",
+        "font:11px/1.35 Consolas,monospace",
+        "white-space:pre-wrap",
+        "pointer-events:none"
+      ].join(";");
+      document.documentElement.appendChild(overlay);
+      debugOverlayElement = overlay;
+    }
+
+    debugOverlayElement.textContent = [
+      `[BGA Debug] mode=${debugState.mode} top=${debugState.isTopLevelContext}`,
+      `host hotseat: ${debugState.hostHotseatRaw || "(none)"}`,
+      `host canon: ${debugState.hostHotseatCanonical || "(none)"}`,
+      `recv hotseat: ${debugState.receivedHotseatRaw || "(none)"}`,
+      `target player: ${debugState.targetParticipantRaw || "(none)"}`,
+      `target canon: ${debugState.targetParticipantCanonical || "(none)"}`,
+      `match: ${debugState.lastMatch === null ? "(unknown)" : String(debugState.lastMatch)}`,
+      `decision: ${debugState.lastDecision || "(none)"}`,
+      `action captured: ${debugState.actionTargetCapturedCount}`,
+      `action broadcast: ${debugState.actionTargetBroadcastCount}`,
+      `action host recv: ${debugState.actionHostReceivedCount}`,
+      `action any-click: ${debugState.actionAnyClickCount}`,
+      `action wf-id: ${debugState.actionLastWfId || "(none)"}`,
+      `action label: ${debugState.actionLastLabel || "(none)"}`,
+      `action clickId: ${debugState.actionLastClickId || "(none)"}`,
+      `updated: ${debugState.updatedAt}`
+    ].join("\n");
+  }
+
+  installDebugRelayListener();
+  updateDebugOverlay();
 
   function parseSessionMessage(message) {
     if (typeof message !== "string") {
@@ -72,44 +233,76 @@
       return false;
     }
 
-    if (left === right) {
-      return true;
-    }
+    const compact = (value) => value.replace(/[\s'"._-]+/g, "");
+    const leftCompact = compact(left);
+    const rightCompact = compact(right);
 
-    if (left.length >= 3 && right.includes(left)) {
-      return true;
-    }
-
-    if (right.length >= 3 && left.includes(right)) {
-      return true;
-    }
-
-    return false;
+    return left === right || (leftCompact.length > 0 && leftCompact === rightCompact);
   }
 
   function getHotseatActivePlayerName() {
-    const hotseatMask = document.querySelector("#hotseat_mask");
-    if (!hotseatMask) {
-      return null;
+    const getNodeText = (node) => {
+      if (!node) {
+        return "";
+      }
+
+      const innerText = typeof node.innerText === "string" ? node.innerText : "";
+      const textContent = typeof node.textContent === "string" ? node.textContent : "";
+      return (innerText || textContent).replace(/\s+/g, " ").trim();
+    };
+
+    const docs = getAccessibleDocuments(document);
+    for (const currentDocument of docs) {
+      const nameSelectors = [
+        "#hotseat_mask #hotseat_mask_player_name .playername",
+        "#hotseat_mask_player_name .playername",
+        "#hotseat_mask #hotseat_mask_player_name",
+        "#hotseat_mask_player_name"
+      ];
+
+      for (const selector of nameSelectors) {
+        const candidate = currentDocument.querySelector(selector);
+        const candidateName = getNodeText(candidate);
+        if (!candidateName) {
+          continue;
+        }
+
+        if (selector.includes("#hotseat_mask")) {
+          const maskNode = currentDocument.querySelector("#hotseat_mask");
+          const style = maskNode?.getAttribute("style") || "";
+          const hiddenByStyle = /display\s*:\s*none/i.test(style);
+          if (hiddenByStyle) {
+            continue;
+          }
+        }
+
+        if (candidateName) {
+          updateDebugOverlay({
+            hostHotseatRaw: candidateName,
+            hostHotseatCanonical: canonicalizePlayerName(candidateName)
+          });
+          console.log("[BGA-Content][Debug] Host hotseat active player detected:", {
+            rawName: candidateName,
+            normalizedName: normalizePlayerName(candidateName),
+            canonicalName: canonicalizePlayerName(candidateName),
+            selector
+          });
+          return candidateName;
+        }
+      }
     }
 
-    const style = hotseatMask.getAttribute("style") || "";
-    const hiddenByStyle = /display\s*:\s*none/i.test(style);
-    if (hiddenByStyle) {
-      return null;
-    }
-
-    const nameNode = hotseatMask.querySelector("#hotseat_mask_player_name .playername, #hotseat_mask_player_name");
-    const name = (nameNode?.textContent || "").trim();
-    return name || null;
+    updateDebugOverlay({
+      hostHotseatRaw: "",
+      hostHotseatCanonical: ""
+    });
+    return null;
   }
 
   function getCurrentTargetParticipantNameFromDom() {
     const targetNameSelectors = [
       "#connected_username",
       "#header_username",
-      ".username",
-      ".playername",
       "#current_player_board .player-name a",
       ".current-player-board .player-name a",
       "#current_player_board .player-name",
@@ -143,15 +336,71 @@
     return null;
   }
 
+  function getParticipantClientIndex(record) {
+    if (!record || typeof record !== "object") {
+      return null;
+    }
+
+    const numericCandidateFields = [
+      "clientIndex",
+      "client_index",
+      "ownerClientIndex",
+      "participantIndex",
+      "index"
+    ];
+
+    for (const field of numericCandidateFields) {
+      const numericValue = Number(record[field]);
+      if (Number.isFinite(numericValue)) {
+        return numericValue;
+      }
+    }
+
+    return null;
+  }
+
+  function isSelfParticipant(record) {
+    if (!record || typeof record !== "object") {
+      return false;
+    }
+
+    return Boolean(
+      record.self === true ||
+      record.isSelf === true ||
+      record.is_self === true ||
+      record.me === true
+    );
+  }
+
+  async function getCurrentClientIndex() {
+    const session = browser?.webfuseSession;
+    if (typeof session?.getParticipants !== "function") {
+      return null;
+    }
+
+    try {
+      const participants = await session.getParticipants();
+      if (!Array.isArray(participants)) {
+        return null;
+      }
+
+      const selfParticipant = participants.find((participant) => isSelfParticipant(participant)) || null;
+      return getParticipantClientIndex(selfParticipant);
+    } catch {
+      return null;
+    }
+  }
+
   async function getCurrentTargetParticipantName() {
     const session = browser?.webfuseSession;
     if (typeof session?.getParticipants === "function") {
       try {
         const participants = await session.getParticipants();
         if (Array.isArray(participants)) {
-          const selfParticipant = participants.find((participant) => participant && participant.self);
+          const selfParticipant = participants.find((participant) => isSelfParticipant(participant));
           const selfName = extractParticipantDisplayName(selfParticipant);
           if (selfName) {
+            lastResolvedTargetParticipantName = selfName;
             return selfName;
           }
         }
@@ -160,31 +409,90 @@
       }
     }
 
-    return getCurrentTargetParticipantNameFromDom();
+    const domName = getCurrentTargetParticipantNameFromDom();
+    if (domName) {
+      lastResolvedTargetParticipantName = domName;
+      return domName;
+    }
+
+    return lastResolvedTargetParticipantName;
+  }
+
+  function setTargetPageMainTitleWrapVisible(isVisible) {
+    const documents = getAccessibleDocuments(document);
+    let updatedCount = 0;
+
+    for (const currentDocument of documents) {
+      const wrapsInPageTitle = Array.from(currentDocument.querySelectorAll("#page-title #pagemaintitle_wrap"));
+      const fallbackWraps = wrapsInPageTitle.length
+        ? []
+        : Array.from(currentDocument.querySelectorAll("#pagemaintitle_wrap"));
+      const targetWraps = wrapsInPageTitle.concat(fallbackWraps);
+
+      for (const pageMainTitleWrap of targetWraps) {
+        if (isVisible) {
+          pageMainTitleWrap.style.removeProperty("display");
+          pageMainTitleWrap.hidden = false;
+        } else {
+          pageMainTitleWrap.style.setProperty("display", "none", "important");
+          pageMainTitleWrap.hidden = true;
+        }
+
+        updatedCount += 1;
+      }
+    }
+
+    return updatedCount > 0;
   }
 
   async function unhideTargetPageTitleForMatchingParticipant(hotseatPlayerName) {
     const myName = await getCurrentTargetParticipantName();
 
-    const pageTitle = document.querySelector("#page-title");
-    if (!pageTitle) {
+    const hasAnyPageTitle = getAccessibleDocuments(document).some((doc) => doc.querySelector("#page-title"));
+    if (!hasAnyPageTitle) {
+      updateDebugOverlay({
+        targetParticipantRaw: myName || "",
+        targetParticipantCanonical: canonicalizePlayerName(myName),
+        lastDecision: "no-page-title"
+      });
       return false;
     }
 
     const isMatch = arePlayerNamesEquivalent(hotseatPlayerName, myName);
+    console.log("[BGA-Content][Debug] Hotseat turn compare:", {
+      hotseatPlayerName,
+      targetParticipantName: myName,
+      hotseatNormalized: normalizePlayerName(hotseatPlayerName),
+      targetNormalized: normalizePlayerName(myName),
+      hotseatCanonical: canonicalizePlayerName(hotseatPlayerName),
+      targetCanonical: canonicalizePlayerName(myName),
+      isMatch
+    });
     if (!isMatch) {
-      pageTitle.style.setProperty("display", "none", "important");
-      pageTitle.hidden = true;
-      console.log("[BGA-Content] Hotseat mismatch; hid #page-title.", {
+      setTargetPageMainTitleWrapVisible(false);
+      updateDebugOverlay({
+        receivedHotseatRaw: hotseatPlayerName,
+        targetParticipantRaw: myName || "",
+        targetParticipantCanonical: canonicalizePlayerName(myName),
+        lastMatch: false,
+        lastDecision: "hide-not-your-turn"
+      });
+      console.log("[BGA-Content] Hotseat mismatch; hid #pagemaintitle_wrap.", {
         hotseatPlayerName,
         participantName: myName
       });
       return false;
     }
 
-    pageTitle.style.setProperty("display", "block", "important");
-    pageTitle.hidden = false;
-    console.log("[BGA-Content] Hotseat match; unhid #page-title for participant:", myName);
+    setTargetPageMainTitleWrapVisible(true);
+    updateDebugOverlay({
+      receivedHotseatRaw: hotseatPlayerName,
+      targetParticipantRaw: myName || "",
+      targetParticipantCanonical: canonicalizePlayerName(myName),
+      lastMatch: true,
+      lastDecision: "show-your-turn"
+    });
+    console.log("[BGA-Content] Hotseat match; unhid #pagemaintitle_wrap for participant:", myName);
     return true;
   }
 
@@ -222,8 +530,75 @@
       return true;
     }
 
+    console.log("[BGA-Content][Debug] Received hotseat turn broadcast:", {
+      hotseatPlayerName,
+      normalizedName: normalizePlayerName(hotseatPlayerName),
+      canonicalName: canonicalizePlayerName(hotseatPlayerName),
+      payloadTs: payload.ts || null
+    });
+    updateDebugOverlay({
+      receivedHotseatRaw: hotseatPlayerName
+    });
+
     latestHotseatPlayerName = hotseatPlayerName;
     void unhideTargetPageTitleForMatchingParticipant(hotseatPlayerName);
+    return true;
+  }
+
+  function handleNavigateTargetUrlBroadcast(message) {
+    const payload = parseSessionMessage(message);
+    if (!payload || typeof payload !== "object" || payload.event_type !== NAVIGATE_TARGET_URL_EVENT) {
+      return false;
+    }
+
+    if (!isTarget) {
+      return true;
+    }
+
+    const targetUrl = typeof payload.targetUrl === "string" ? payload.targetUrl : "";
+    if (!targetUrl) {
+      return true;
+    }
+
+    const normalizedTargetUrl = ensurePlayerHash(targetUrl);
+    const excludedClientIndex = Number(payload.excludeClientIndex);
+    const targetClientIndexes = Array.isArray(payload.targetClientIndexes)
+      ? payload.targetClientIndexes.map((value) => Number(value)).filter((value) => Number.isFinite(value))
+      : null;
+
+    void (async () => {
+      const session = browser?.webfuseSession;
+      if (typeof session?.relocate !== "function") {
+        console.warn("[BGA-Content] relocate unavailable; cannot apply target navigation broadcast.");
+        return;
+      }
+
+      const selfClientIndex = await getCurrentClientIndex();
+      if (Number.isFinite(excludedClientIndex) && Number.isFinite(selfClientIndex) && excludedClientIndex === selfClientIndex) {
+        return;
+      }
+
+      if (Array.isArray(targetClientIndexes) && targetClientIndexes.length && Number.isFinite(selfClientIndex)) {
+        if (!targetClientIndexes.includes(selfClientIndex)) {
+          return;
+        }
+      }
+
+      if (window.location.href !== normalizedTargetUrl) {
+        console.log("[BGA-Content] Applying broadcast target navigation:", {
+          normalizedTargetUrl,
+          selfClientIndex,
+          excludedClientIndex
+        });
+
+        try {
+          await session.relocate(normalizedTargetUrl, false);
+        } catch (err) {
+          console.warn("[BGA-Content] relocate failed for broadcast target navigation:", err);
+        }
+      }
+    })();
+
     return true;
   }
 
@@ -231,6 +606,9 @@
     if (isTarget || hotseatListenerInstalled) {
       return;
     }
+
+    const observedHotseatNodes = new WeakSet();
+    let publishQueued = false;
 
     const publishCurrentHotseatState = () => {
       const hotseatName = getHotseatActivePlayerName();
@@ -247,25 +625,347 @@
       broadcastHotseatTurn(hotseatName);
     };
 
+    const queuePublish = () => {
+      if (publishQueued) {
+        return;
+      }
+
+      publishQueued = true;
+      setTimeout(() => {
+        publishQueued = false;
+        publishCurrentHotseatState();
+      }, 50);
+    };
+
     const observer = new MutationObserver(() => {
-      publishCurrentHotseatState();
+      queuePublish();
     });
 
-    observer.observe(document.documentElement, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true,
-      attributeFilter: ["style", "class", "hidden"]
-    });
+    const observeHotseatNode = (node, options) => {
+      if (!(node instanceof Node) || observedHotseatNodes.has(node)) {
+        return;
+      }
+
+      observer.observe(node, options);
+      observedHotseatNodes.add(node);
+    };
+
+    const attachHotseatObservers = () => {
+      const hotseatMask = document.querySelector("#hotseat_mask");
+      const hotseatNameContainer = document.querySelector("#hotseat_mask_player_name");
+
+      observeHotseatNode(hotseatMask, {
+        attributes: true,
+        attributeFilter: ["style", "class", "hidden"]
+      });
+
+      observeHotseatNode(hotseatNameContainer, {
+        subtree: true,
+        childList: true,
+        characterData: true
+      });
+    };
+
+    attachHotseatObservers();
 
     setInterval(() => {
+      attachHotseatObservers();
       publishCurrentHotseatState();
-    }, 500);
+    }, HOST_HOTSEAT_POLL_MS);
 
     hotseatListenerInstalled = true;
     publishCurrentHotseatState();
     console.log("[BGA-Content] Host hotseat listener installed.");
+  }
+
+  function buildDefaultPlayerTargetUrl() {
+    try {
+      const url = new URL(window.location.href);
+      url.hash = "#player";
+      return url.toString();
+    } catch {
+      return window.location.href;
+    }
+  }
+
+  function isValidHttpUrl(urlValue) {
+    try {
+      const parsed = new URL(urlValue);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+
+  function ensurePlayerHash(urlValue) {
+    try {
+      const parsed = new URL(urlValue);
+      if (!parsed.hash || parsed.hash === "#") {
+        parsed.hash = "#player";
+      }
+      return parsed.toString();
+    } catch {
+      return urlValue;
+    }
+  }
+
+  function installHostMoveTabsUi() {
+    if (isTarget || hostMoveUiInstalled || isPlayerTabUrl()) {
+      return;
+    }
+
+    const root = document.createElement("div");
+    root.id = "bga-host-tab-mover-ui";
+    root.style.cssText = [
+      "position:fixed",
+      "bottom:10px",
+      "left:50%",
+      "transform:translateX(-50%)",
+      "z-index:2147483647",
+      "display:flex",
+      "align-items:center",
+      "gap:8px",
+      "padding:8px 10px",
+      "background:#111827",
+      "border:1px solid #374151",
+      "border-radius:10px",
+      "box-shadow:0 8px 24px rgba(0,0,0,0.25)",
+      "font:12px/1.2 system-ui,Segoe UI,sans-serif",
+      "color:#f9fafb"
+    ].join(";");
+
+    const controls = document.createElement("div");
+    controls.style.cssText = "display:flex; align-items:center; gap:8px;";
+
+    const toggleButton = document.createElement("button");
+    toggleButton.type = "button";
+    toggleButton.textContent = "Hide";
+    toggleButton.style.cssText = [
+      "padding:6px 8px",
+      "border-radius:6px",
+      "border:1px solid #6b7280",
+      "background:#1f2937",
+      "color:#f3f4f6",
+      "cursor:pointer"
+    ].join(";");
+
+    let isCollapsed = false;
+    const applyCollapsedState = () => {
+      controls.style.display = isCollapsed ? "none" : "flex";
+      toggleButton.textContent = isCollapsed ? "Show" : "Hide";
+      root.style.padding = isCollapsed ? "6px 8px" : "8px 10px";
+    };
+
+    const label = document.createElement("span");
+    label.textContent = "Move non-host tabs:";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = ensurePlayerHash(window.location.href);
+    input.placeholder = "https://...#player";
+    input.style.cssText = [
+      "min-width:520px",
+      "max-width:60vw",
+      "padding:6px 8px",
+      "border-radius:6px",
+      "border:1px solid #6b7280",
+      "background:#0b1220",
+      "color:#f3f4f6"
+    ].join(";");
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Move";
+    button.style.cssText = [
+      "padding:6px 10px",
+      "border-radius:6px",
+      "border:1px solid #2563eb",
+      "background:#2563eb",
+      "color:white",
+      "cursor:pointer"
+    ].join(";");
+
+    const homeButton = document.createElement("button");
+    homeButton.type = "button";
+    homeButton.textContent = "Home";
+    homeButton.style.cssText = [
+      "padding:6px 10px",
+      "border-radius:6px",
+      "border:1px solid #6b7280",
+      "background:#1f2937",
+      "color:#f3f4f6",
+      "cursor:pointer"
+    ].join(";");
+
+    const status = document.createElement("span");
+    status.style.cssText = "max-width:36vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#93c5fd;";
+
+    const setStatus = (text, isError = false) => {
+      status.textContent = text;
+      status.style.color = isError ? "#fca5a5" : "#93c5fd";
+    };
+
+    button.addEventListener("click", async () => {
+      const rawTargetUrl = input.value.trim();
+      const targetUrl = ensurePlayerHash(rawTargetUrl);
+      input.value = targetUrl;
+
+      if (!isValidHttpUrl(targetUrl)) {
+        setStatus("Invalid URL", true);
+        return;
+      }
+
+      button.disabled = true;
+      setStatus("Moving...");
+
+      try {
+        const response = await browser.runtime.sendMessage({
+          type: MOVE_NON_HOST_TABS,
+          targetUrl
+        });
+
+        if (!response) {
+          setStatus("Failed: no response from background worker", true);
+          return;
+        }
+
+        if (typeof response !== "object") {
+          setStatus("Failed: invalid background response (non-object)", true);
+          console.warn("[BGA-Content] Move non-host tabs received malformed response:", response);
+          return;
+        }
+
+        if (response.ok !== true) {
+          const firstDetailedError = response?.details?.failed?.[0]?.error;
+          const explicitError = typeof response?.error === "string" ? response.error : "";
+          const fallbackDetails = JSON.stringify(response);
+          setStatus(`Failed: ${explicitError || firstDetailedError || "background returned failure without error details"}`, true);
+          console.warn("[BGA-Content] Move non-host tabs failed:", response);
+          if (!explicitError && !firstDetailedError) {
+            console.warn("[BGA-Content] Failure details payload:", fallbackDetails);
+          }
+          return;
+        }
+
+        if (response.dispatched === true) {
+          const dispatchedCount = Number.isFinite(Number(response.nonHostTotal)) ? Number(response.nonHostTotal) : 0;
+          setStatus(`Dispatched to ${dispatchedCount} non-host tabs`);
+          console.log("[BGA-Content] Move non-host tabs dispatched:", response);
+          return;
+        }
+
+        const movedCount = Array.isArray(response.moved) ? response.moved.length : 0;
+        const failedCount = Array.isArray(response.failed) ? response.failed.length : 0;
+        setStatus(`Done. moved=${movedCount}, failed=${failedCount}`);
+        console.log("[BGA-Content] Move non-host tabs result:", response);
+      } catch (err) {
+        setStatus(`Failed: ${err instanceof Error ? err.message : String(err)}`, true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    homeButton.addEventListener("click", async () => {
+      const homeUrl = "https://en.boardgamearena.com/";
+      homeButton.disabled = true;
+      setStatus("Navigating host to home...");
+
+      try {
+        const session = browser?.webfuseSession;
+        if (typeof session?.relocate === "function") {
+          await session.relocate(homeUrl, false);
+        } else {
+          window.location.assign(homeUrl);
+        }
+      } catch (err) {
+        setStatus(`Failed: ${err instanceof Error ? err.message : String(err)}`, true);
+      } finally {
+        homeButton.disabled = false;
+      }
+    });
+
+    const syncInputToCurrentPlayerUrl = () => {
+      const playerUrl = ensurePlayerHash(window.location.href);
+      if (input.value !== playerUrl) {
+        input.value = playerUrl;
+      }
+    };
+
+    syncInputToCurrentPlayerUrl();
+    const syncInterval = setInterval(syncInputToCurrentPlayerUrl, 250);
+    window.addEventListener("pagehide", () => {
+      clearInterval(syncInterval);
+    }, { once: true });
+
+    window.addEventListener("hashchange", () => {
+      syncInputToCurrentPlayerUrl();
+    });
+
+    toggleButton.addEventListener("click", () => {
+      isCollapsed = !isCollapsed;
+      applyCollapsedState();
+    });
+
+    controls.append(label, input, homeButton, button, status);
+    root.append(toggleButton, controls);
+    applyCollapsedState();
+    document.documentElement.appendChild(root);
+
+    window.addEventListener("hashchange", () => {
+      if (!isPlayerTabUrl()) {
+        return;
+      }
+
+      root.remove();
+      hostMoveUiInstalled = false;
+      console.log("[BGA-Content] Removed host move-tabs UI on #player tab.");
+    });
+
+    hostMoveUiInstalled = true;
+    console.log("[BGA-Content] Host move-tabs UI installed.");
+  }
+
+  function installHostEndSessionButton() {
+    if (isTarget || hostEndSessionButtonInstalled) {
+      return;
+    }
+
+    const endSessionButton = document.createElement("button");
+    endSessionButton.type = "button";
+    endSessionButton.id = "bga-host-end-session-button";
+    endSessionButton.textContent = "End Session";
+    endSessionButton.style.cssText = [
+      "position:fixed",
+      "right:10px",
+      "bottom:10px",
+      "z-index:2147483647",
+      "padding:10px 14px",
+      "border-radius:10px",
+      "border:1px solid #b91c1c",
+      "background:#dc2626",
+      "box-shadow:0 8px 24px rgba(0,0,0,0.25)",
+      "font:12px/1.2 system-ui,Segoe UI,sans-serif",
+      "color:#ffffff",
+      "cursor:pointer"
+    ].join(";");
+
+    endSessionButton.addEventListener("click", () => {
+      const session = browser?.webfuseSession;
+      if (typeof session?.end !== "function") {
+        console.warn("[BGA-Content] end unavailable; cannot end session from host button.");
+        return;
+      }
+
+      try {
+        session.end();
+      } catch (err) {
+        console.error("[BGA-Content] Failed to end session from host button:", err);
+      }
+    });
+
+    document.documentElement.appendChild(endSessionButton);
+    hostEndSessionButtonInstalled = true;
+    console.log("[BGA-Content] Host end-session button installed.");
   }
 
   function normalizeActionLabel(label) {
@@ -276,8 +976,8 @@
     return label.replace(/\s+/g, " ").trim().toLowerCase();
   }
 
-  function getActionButtons() {
-    return Array.from(document.querySelectorAll("#page-title #generalactions a, #page-title #generalactions button"));
+  function getActionButtons(rootDocument = document) {
+    return Array.from(rootDocument.querySelectorAll(ACTION_BUTTON_SELECTOR));
   }
 
   function getActionClickPayloadFromElement(actionButtonElement) {
@@ -285,7 +985,8 @@
       return null;
     }
 
-    const actionButtons = getActionButtons();
+    const ownerDocument = actionButtonElement.ownerDocument || document;
+    const actionButtons = getActionButtons(ownerDocument);
     const index = actionButtons.indexOf(actionButtonElement);
     if (index < 0) {
       return null;
@@ -526,9 +1227,10 @@
     }
 
     try {
+      const clickId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       session.broadcastMessage(JSON.stringify({
         event_type: ACTION_BUTTON_CLICK_EVENT,
-        clickId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        clickId,
         action: actionPayload,
         ts: Date.now(),
         source: "target"
@@ -544,10 +1246,19 @@
       return;
     }
 
-    document.addEventListener("click", (event) => {
-      const actionButton = event.target instanceof Element
-        ? event.target.closest("#page-title #generalactions a, #page-title #generalactions button")
+    const onActionClick = (event) => {
+      let actionButton = event.target instanceof Element
+        ? event.target.closest(ACTION_BUTTON_SELECTOR)
         : null;
+
+      if (!actionButton && typeof event.composedPath === "function") {
+        const path = event.composedPath();
+        actionButton = path.find((node) => (
+          node instanceof Element &&
+          typeof node.matches === "function" &&
+          node.matches(ACTION_BUTTON_SELECTOR)
+        )) || null;
+      }
 
       if (!actionButton) {
         return;
@@ -555,14 +1266,51 @@
 
       const actionPayload = getActionClickPayloadFromElement(actionButton);
       if (!actionPayload) {
+        console.log("[BGA-Content] ACTION_BUTTON_CLICK_EVENT capture skipped (no payload):", {
+          tagName: actionButton.tagName,
+          wfId: actionButton.getAttribute("wf-id") || null,
+          text: (actionButton.textContent || "").trim()
+        });
         return;
       }
-
+      console.log("[BGA-Content] ACTION_BUTTON_CLICK_EVENT captured on target:", actionPayload);
       broadcastActionButtonClick(actionPayload);
-    }, true);
+    };
+
+    const attachMirrorListeners = () => {
+      const docs = getAccessibleDocuments(document);
+      let attachedCount = 0;
+
+      for (const currentDocument of docs) {
+        if (currentDocument.__bgaActionMirrorListenerAttached === true) {
+          continue;
+        }
+
+        currentDocument.addEventListener("click", onActionClick, true);
+        currentDocument.__bgaActionMirrorListenerAttached = true;
+        attachedCount += 1;
+      }
+
+      return {
+        attachedCount,
+        totalDocs: docs.length
+      };
+    };
+
+    const initialAttach = attachMirrorListeners();
+    actionButtonMirrorReattachTimer = setInterval(() => {
+      attachMirrorListeners();
+    }, 1000);
+
+    window.addEventListener("pagehide", () => {
+      if (actionButtonMirrorReattachTimer) {
+        clearInterval(actionButtonMirrorReattachTimer);
+        actionButtonMirrorReattachTimer = null;
+      }
+    }, { once: true });
 
     actionButtonMirrorInstalled = true;
-    console.log("[BGA-Content] Target action button mirroring installed.");
+    console.log("[BGA-Content] Target action button mirroring installed.", initialAttach);
   }
 
   function installSourceCodeBroadcastListener() {
@@ -578,6 +1326,10 @@
       }
 
       if (handleHotseatPlayerTurnBroadcast(message)) {
+        return;
+      }
+
+      if (handleNavigateTargetUrlBroadcast(message)) {
         return;
       }
 
@@ -614,12 +1366,57 @@
     }
   }
 
-  function createPageTitleElement(code) {
-    const template = document.createElement("template");
-    template.innerHTML = code.trim();
+  function createPageTitleElement(code, ownerDocument = document) {
+    const template = ownerDocument.createElement("template");
+    template.innerHTML = (typeof code === "string" ? code : "").trim();
 
     const pageTitle = template.content.querySelector("#page-title");
-    return pageTitle ? pageTitle.cloneNode(true) : null;
+    if (!pageTitle) {
+      return null;
+    }
+
+    return pageTitle.cloneNode(true);
+  }
+
+  function getAccessibleDocuments(rootDocument = document) {
+    const shouldUseCache = rootDocument === document;
+    const now = Date.now();
+    if (shouldUseCache && cachedAccessibleDocuments && cachedAccessibleDocumentsExpiresAt > now) {
+      return cachedAccessibleDocuments;
+    }
+
+    const discoveredDocuments = [];
+    const visitedDocuments = new Set();
+
+    const visitDocument = (currentDocument) => {
+      if (!currentDocument || visitedDocuments.has(currentDocument)) {
+        return;
+      }
+
+      visitedDocuments.add(currentDocument);
+      discoveredDocuments.push(currentDocument);
+
+      const frameElements = currentDocument.querySelectorAll("iframe, frame");
+      for (const frameElement of frameElements) {
+        try {
+          const childDocument = frameElement.contentDocument;
+          if (childDocument) {
+            visitDocument(childDocument);
+          }
+        } catch {
+          // Cross-origin frames are intentionally skipped.
+        }
+      }
+    };
+
+    visitDocument(rootDocument);
+
+    if (shouldUseCache) {
+      cachedAccessibleDocuments = discoveredDocuments;
+      cachedAccessibleDocumentsExpiresAt = now + ACCESSIBLE_DOCUMENTS_CACHE_MS;
+    }
+
+    return discoveredDocuments;
   }
 
   function extractPageTitleCode(domSnapshot) {
@@ -666,19 +1463,39 @@ template.innerHTML = domSnapshot
   }
 
   function replacePageTitle(code) {
-    const currentPageTitle = document.querySelector("#page-title");
-    if (!currentPageTitle) {
-      console.warn("[BGA-Content] WARNING: Could not find existing #page-title to replace.");
-      return false;
-    }
-
-    const replacementPageTitle = createPageTitleElement(code);
-    if (!replacementPageTitle) {
+    if (!createPageTitleElement(code)) {
       console.warn("[BGA-Content] WARNING: Received code did not contain a #page-title element.");
       return false;
     }
 
-    currentPageTitle.replaceWith(replacementPageTitle);
+    let replacedCount = 0;
+    const documents = getAccessibleDocuments(document);
+
+    for (const currentDocument of documents) {
+      const pageTitles = Array.from(currentDocument.querySelectorAll("#page-title"));
+      if (!pageTitles.length) {
+        continue;
+      }
+
+      const replacementPageTitle = createPageTitleElement(code, currentDocument);
+      if (!replacementPageTitle) {
+        continue;
+      }
+
+      pageTitles.forEach((pageTitleElement, index) => {
+        const nextElement = index === 0 ? replacementPageTitle : replacementPageTitle.cloneNode(true);
+        pageTitleElement.replaceWith(nextElement);
+        replacedCount += 1;
+      });
+    }
+
+    if (!replacedCount) {
+      console.warn("[BGA-Content] WARNING: Could not find existing #page-title to replace in accessible documents.", {
+        searchedDocuments: documents.length
+      });
+      return false;
+    }
+
     return true;
   }
 
@@ -686,8 +1503,30 @@ template.innerHTML = domSnapshot
     // SOURCE TAB: Grab the page-title code every 5 seconds
     //console.log("[BGA-Content] Starting source tab interval (5s).");
     installSourceCodeBroadcastListener();
-    installHostHotseatListener();
+
+    if (isTopLevelContext || hasLocalHotseatScope()) {
+      installHostHotseatListener();
+    } else {
+      console.log("[BGA-Content] Skipping host hotseat listener in nested frame without local hotseat scope.");
+    }
+
+    if (isTopLevelContext) {
+      installHostMoveTabsUi();
+      installHostEndSessionButton();
+    } else {
+      console.log("[BGA-Content] Skipping host controls in nested frame.");
+    }
+
+    if (!isTopLevelContext) {
+      return;
+    }
+
     setInterval(async () => {
+      if (sourceSnapshotInFlight) {
+        return;
+      }
+
+      sourceSnapshotInFlight = true;
       try {
         //console.log("[BGA-Content] Requesting domSnapshot...");
         const domSnapshot = await browser.webfuseSession.automation.see.domSnapshot({
@@ -718,15 +1557,31 @@ template.innerHTML = domSnapshot
         }
       } catch (err) {
         console.error("[BGA-Content] Error during source tab loop:", err);
+      } finally {
+        sourceSnapshotInFlight = false;
       }
-    }, 1000);
+    }, SOURCE_SNAPSHOT_INTERVAL_MS);
   } else {
+    if (!isTopLevelContext && !hasLocalPageTitleScope()) {
+      console.log("[BGA-Content] Skipping target loop in nested frame without local page-title scope.");
+      return;
+    }
+
     // TARGET TAB: Replace the page-title every 1 second
     //console.log("[BGA-Content] Starting target tab interval (1s).");
     installSourceCodeBroadcastListener();
     installTargetActionButtonMirror();
+    setTargetPageMainTitleWrapVisible(false);
     setInterval(async () => {
       try {
+        const currentParticipantName = await getCurrentTargetParticipantName();
+        if (currentParticipantName) {
+          updateDebugOverlay({
+            targetParticipantRaw: currentParticipantName,
+            targetParticipantCanonical: canonicalizePlayerName(currentParticipantName)
+          });
+        }
+
         //console.log("[BGA-Content] Requesting source code from background...");
         const response = await browser.runtime.sendMessage({
           type: "GET_SOURCE_CODE",
@@ -769,6 +1624,8 @@ template.innerHTML = domSnapshot
           lastAppliedTargetPageTitleCode = sourceCode;
           if (latestHotseatPlayerName) {
             void unhideTargetPageTitleForMatchingParticipant(latestHotseatPlayerName);
+          } else {
+            setTargetPageMainTitleWrapVisible(false);
           }
           //console.log("[BGA-Content] SUCCESS: Replaced #page-title with source code.");
         }

@@ -15,7 +15,8 @@
       ],
       "js": [
         "content-BGA.js"
-      ]
+      ],
+      "all_frames": true
     }
   ],
   "background": {
