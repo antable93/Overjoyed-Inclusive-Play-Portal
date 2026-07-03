@@ -8,7 +8,8 @@
   const ACTION_BUTTON_SELECTOR = "#page-title #generalactions [wf-id], #page-title #generalactions a, #page-title #generalactions button, #page-title #generalactions .action-button";
   const DEBUG_OVERLAY_ENABLED = false;
   const HOST_HOTSEAT_POLL_MS = 750;
-  const SOURCE_SNAPSHOT_INTERVAL_MS = 1000;
+  const SOURCE_SNAPSHOT_INTERVAL_MS = 2000;
+  const TARGET_SYNC_INTERVAL_MS = 1500;
   const ACCESSIBLE_DOCUMENTS_CACHE_MS = 1500;
   function isPlayerTabUrl(urlValue = window.location.href) {
     try {
@@ -1103,13 +1104,6 @@
 
     const selector = buildActionSelector(actionPayload);
     let actionElement = findHostActionElement(actionPayload);
-    if (!actionElement) {
-      for (let attempt = 1; !actionElement && attempt <= 4; attempt += 1) {
-        await delay(120 * attempt);
-        actionElement = findHostActionElement(actionPayload);
-      }
-    }
-
     const clickTargets = buildAutomationTargets(selector, actionElement, actionPayload);
     const attemptErrors = [];
     const clickOptions = {
@@ -1136,6 +1130,40 @@
           options: clickOptions,
           error: err instanceof Error ? err.message : String(err)
         });
+      }
+    }
+
+    // If direct targeting failed, retry a few times while re-resolving the element.
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      await delay(120 * attempt);
+      actionElement = findHostActionElement(actionPayload);
+      if (!actionElement) {
+        continue;
+      }
+
+      const retryTargets = buildAutomationTargets(selector, actionElement, actionPayload);
+      for (const clickTarget of retryTargets) {
+        try {
+          await callActClick(act, clickTarget, clickOptions);
+          console.log("[BGA-Content] Mirrored action click via automation.act.click (retry):", {
+            clickTarget,
+            clickOptions,
+            attempt
+          });
+          return {
+            ok: true,
+            reason: "clicked",
+            clickTarget
+          };
+        } catch (err) {
+          attemptErrors.push({
+            method: "automation.act.click",
+            target: clickTarget,
+            options: clickOptions,
+            attempt,
+            error: err instanceof Error ? err.message : String(err)
+          });
+        }
       }
     }
 
@@ -1300,7 +1328,7 @@
     const initialAttach = attachMirrorListeners();
     actionButtonMirrorReattachTimer = setInterval(() => {
       attachMirrorListeners();
-    }, 1000);
+    }, 2000);
 
     window.addEventListener("pagehide", () => {
       if (actionButtonMirrorReattachTimer) {
@@ -1632,6 +1660,6 @@ template.innerHTML = domSnapshot
       } catch (err) {
         console.error("[BGA-Content] Error during target tab loop:", err);
       }
-    }, 1000);
+    }, TARGET_SYNC_INTERVAL_MS);
   }
 })();
