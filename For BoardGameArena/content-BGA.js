@@ -6,9 +6,14 @@
   const MOVE_NON_HOST_TABS = "MOVE_NON_HOST_TABS";
   const NAVIGATE_TARGET_URL_EVENT = "bga_navigate_target_url";
   const ACTION_BUTTON_SELECTOR = "#page-title #generalactions [wf-id], #page-title #generalactions a, #page-title #generalactions button, #page-title #generalactions .action-button";
+  const PLAYER_TAB_STYLE_ID = "bga-player-tab-frame-style";
+  const PLAYER_TAB_STYLE_TEXT = "#didomi-notice, .spectator-mode, #topbar, .replay_last_move_button { display:none!important; }";
+  const HOTSEAT_VISIBILITY_STYLE_ID = "bga-hotseat-visibility-style";
+  const HOTSEAT_HIDDEN_STYLE_TEXT = "#page-title #pagemaintitle_wrap, #pagemaintitle_wrap { display:none!important; }";
+  const HOTSEAT_VISIBLE_STYLE_TEXT = "#page-title #pagemaintitle_wrap, #pagemaintitle_wrap { display:block!important; visibility:visible!important; opacity:1!important; }";
   const DEBUG_OVERLAY_ENABLED = false;
   const HOST_HOTSEAT_POLL_MS = 750;
-  const SOURCE_SNAPSHOT_INTERVAL_MS = 2000;
+  const SOURCE_SNAPSHOT_INTERVAL_MS = 1000;
   const TARGET_SYNC_INTERVAL_MS = 1500;
   const ACCESSIBLE_DOCUMENTS_CACHE_MS = 1500;
   function isPlayerTabUrl(urlValue = window.location.href) {
@@ -49,7 +54,10 @@
   let hostEndSessionButtonInstalled = false;
   let lastBroadcastHotseatPlayerName = null;
   let latestHotseatPlayerName = null;
+  let targetHotseatVisibilityState = null;
   let lastResolvedTargetParticipantName = null;
+  let lastHotseatCompareLogKey = "";
+  let lastHotseatActionLogKey = "";
   let sourceSnapshotInFlight = false;
   let cachedAccessibleDocuments = null;
   let cachedAccessibleDocumentsExpiresAt = 0;
@@ -420,33 +428,37 @@
   }
 
   function setTargetPageMainTitleWrapVisible(isVisible) {
-    const documents = getAccessibleDocuments(document);
-    let updatedCount = 0;
-
-    for (const currentDocument of documents) {
-      const wrapsInPageTitle = Array.from(currentDocument.querySelectorAll("#page-title #pagemaintitle_wrap"));
-      const fallbackWraps = wrapsInPageTitle.length
-        ? []
-        : Array.from(currentDocument.querySelectorAll("#pagemaintitle_wrap"));
-      const targetWraps = wrapsInPageTitle.concat(fallbackWraps);
-
-      for (const pageMainTitleWrap of targetWraps) {
-        if (isVisible) {
-          pageMainTitleWrap.style.removeProperty("display");
-          pageMainTitleWrap.hidden = false;
-        } else {
-          pageMainTitleWrap.style.setProperty("display", "none", "important");
-          pageMainTitleWrap.hidden = true;
-        }
-
-        updatedCount += 1;
+    const applyVisibilityStyleToDocument = (targetDocument) => {
+      if (!targetDocument) {
+        return;
       }
+
+      let styleElement = targetDocument.getElementById(HOTSEAT_VISIBILITY_STYLE_ID);
+      if (!styleElement) {
+        styleElement = targetDocument.createElement("style");
+        styleElement.id = HOTSEAT_VISIBILITY_STYLE_ID;
+        (targetDocument.head || targetDocument.documentElement).appendChild(styleElement);
+      }
+
+      const nextStyleText = isVisible ? HOTSEAT_VISIBLE_STYLE_TEXT : HOTSEAT_HIDDEN_STYLE_TEXT;
+      if (styleElement.textContent !== nextStyleText) {
+        styleElement.textContent = nextStyleText;
+      }
+    };
+
+    if (isTopLevelContext) {
+      const documents = getAccessibleDocuments(document);
+      for (const currentDocument of documents) {
+        applyVisibilityStyleToDocument(currentDocument);
+      }
+      return documents.length > 0;
     }
 
-    return updatedCount > 0;
+    applyVisibilityStyleToDocument(document);
+    return true;
   }
 
-  async function unhideTargetPageTitleForMatchingParticipant(hotseatPlayerName) {
+  async function unhideTargetPageTitleForMatchingParticipant(hotseatPlayerName, allowHide = true) {
     const myName = await getCurrentTargetParticipantName();
 
     const hasAnyPageTitle = getAccessibleDocuments(document).some((doc) => doc.querySelector("#page-title"));
@@ -460,40 +472,62 @@
     }
 
     const isMatch = arePlayerNamesEquivalent(hotseatPlayerName, myName);
-    console.log("[BGA-Content][Debug] Hotseat turn compare:", {
-      hotseatPlayerName,
-      targetParticipantName: myName,
-      hotseatNormalized: normalizePlayerName(hotseatPlayerName),
-      targetNormalized: normalizePlayerName(myName),
-      hotseatCanonical: canonicalizePlayerName(hotseatPlayerName),
-      targetCanonical: canonicalizePlayerName(myName),
-      isMatch
-    });
+    const hotseatCanonical = canonicalizePlayerName(hotseatPlayerName);
+    const targetCanonical = canonicalizePlayerName(myName);
+    const compareLogKey = `${hotseatCanonical}|${targetCanonical}|${isMatch ? "1" : "0"}`;
+    if (compareLogKey !== lastHotseatCompareLogKey) {
+      lastHotseatCompareLogKey = compareLogKey;
+      console.log("[BGA-Content][Debug] Hotseat turn compare:", {
+        hotseatPlayerName,
+        targetParticipantName: myName,
+        hotseatNormalized: normalizePlayerName(hotseatPlayerName),
+        targetNormalized: normalizePlayerName(myName),
+        hotseatCanonical,
+        targetCanonical,
+        isMatch
+      });
+    }
     if (!isMatch) {
-      setTargetPageMainTitleWrapVisible(false);
+      if (allowHide) {
+        targetHotseatVisibilityState = "hide";
+        setTargetPageMainTitleWrapVisible(false);
+      }
       updateDebugOverlay({
         receivedHotseatRaw: hotseatPlayerName,
         targetParticipantRaw: myName || "",
-        targetParticipantCanonical: canonicalizePlayerName(myName),
+        targetParticipantCanonical: targetCanonical,
         lastMatch: false,
-        lastDecision: "hide-not-your-turn"
+        lastDecision: allowHide ? "hide-not-your-turn" : "hold-visibility-not-your-turn"
       });
-      console.log("[BGA-Content] Hotseat mismatch; hid #pagemaintitle_wrap.", {
-        hotseatPlayerName,
-        participantName: myName
-      });
+      if (allowHide) {
+        const hideActionLogKey = `hide:${compareLogKey}`;
+        if (hideActionLogKey !== lastHotseatActionLogKey) {
+          lastHotseatActionLogKey = hideActionLogKey;
+          console.log("[BGA-Content] Hotseat mismatch; hid #pagemaintitle_wrap.", {
+            hotseatPlayerName,
+            participantName: myName
+          });
+        }
+      }
       return false;
     }
 
+    if (allowHide) {
+      targetHotseatVisibilityState = "show";
+    }
     setTargetPageMainTitleWrapVisible(true);
     updateDebugOverlay({
       receivedHotseatRaw: hotseatPlayerName,
       targetParticipantRaw: myName || "",
-      targetParticipantCanonical: canonicalizePlayerName(myName),
+      targetParticipantCanonical: targetCanonical,
       lastMatch: true,
       lastDecision: "show-your-turn"
     });
-    console.log("[BGA-Content] Hotseat match; unhid #pagemaintitle_wrap for participant:", myName);
+    const showActionLogKey = `show:${compareLogKey}`;
+    if (showActionLogKey !== lastHotseatActionLogKey) {
+      lastHotseatActionLogKey = showActionLogKey;
+      console.log("[BGA-Content] Hotseat match; unhid #pagemaintitle_wrap for participant:", myName);
+    }
     return true;
   }
 
@@ -542,7 +576,7 @@
     });
 
     latestHotseatPlayerName = hotseatPlayerName;
-    void unhideTargetPageTitleForMatchingParticipant(hotseatPlayerName);
+    void unhideTargetPageTitleForMatchingParticipant(hotseatPlayerName, true);
     return true;
   }
 
@@ -1527,6 +1561,35 @@ template.innerHTML = domSnapshot
     return true;
   }
 
+  function injectPlayerTabFrameStyles() {
+    const applyStyleToDocument = (targetDocument) => {
+      if (!targetDocument) {
+        return;
+      }
+
+      let styleElement = targetDocument.getElementById(PLAYER_TAB_STYLE_ID);
+      if (!styleElement) {
+        styleElement = targetDocument.createElement("style");
+        styleElement.id = PLAYER_TAB_STYLE_ID;
+        (targetDocument.head || targetDocument.documentElement).appendChild(styleElement);
+      }
+
+      if (styleElement.textContent !== PLAYER_TAB_STYLE_TEXT) {
+        styleElement.textContent = PLAYER_TAB_STYLE_TEXT;
+      }
+    };
+
+    if (isTopLevelContext) {
+      const documents = getAccessibleDocuments(document);
+      for (const currentDocument of documents) {
+        applyStyleToDocument(currentDocument);
+      }
+      return;
+    }
+
+    applyStyleToDocument(document);
+  }
+
   if (!isTarget) {
     // SOURCE TAB: Grab the page-title code every 5 seconds
     //console.log("[BGA-Content] Starting source tab interval (5s).");
@@ -1590,6 +1653,8 @@ template.innerHTML = domSnapshot
       }
     }, SOURCE_SNAPSHOT_INTERVAL_MS);
   } else {
+    injectPlayerTabFrameStyles();
+
     if (!isTopLevelContext && !hasLocalPageTitleScope()) {
       console.log("[BGA-Content] Skipping target loop in nested frame without local page-title scope.");
       return;
@@ -1600,6 +1665,9 @@ template.innerHTML = domSnapshot
     installSourceCodeBroadcastListener();
     installTargetActionButtonMirror();
     setTargetPageMainTitleWrapVisible(false);
+    setInterval(() => {
+      injectPlayerTabFrameStyles();
+    }, 2000);
     setInterval(async () => {
       try {
         const currentParticipantName = await getCurrentTargetParticipantName();
@@ -1651,9 +1719,11 @@ template.innerHTML = domSnapshot
         if (replacePageTitle(sourceCode)) {
           lastAppliedTargetPageTitleCode = sourceCode;
           if (latestHotseatPlayerName) {
-            void unhideTargetPageTitleForMatchingParticipant(latestHotseatPlayerName);
-          } else {
+            void unhideTargetPageTitleForMatchingParticipant(latestHotseatPlayerName, true);
+          } else if (targetHotseatVisibilityState === "hide") {
             setTargetPageMainTitleWrapVisible(false);
+          } else if (targetHotseatVisibilityState === "show") {
+            setTargetPageMainTitleWrapVisible(true);
           }
           //console.log("[BGA-Content] SUCCESS: Replaced #page-title with source code.");
         }
