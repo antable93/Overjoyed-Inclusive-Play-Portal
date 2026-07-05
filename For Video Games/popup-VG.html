@@ -1738,21 +1738,13 @@ let playerNumberRetryTimer = null;
 const DOUBLE_TAP_WINDOW_MS = 300;
 const STEER_TAP_MAX_DURATION_MS = 240;
 const STEER_TAP_MAX_TRAVEL_PX = 14;
-const FIRST_FINGER_CLICK_HOLD_MS = 45;
 let steerTouchDownAt = 0;
 let steerTouchStartClientX = null;
 let steerTouchStartClientY = null;
 let steerTouchMaxTravel = 0;
 let lastSteerTapAt = 0;
-let firstFingerClickReleaseTimer = null;
 
 function clearFirstFingerClickReleaseTimer() {
-  if (!firstFingerClickReleaseTimer) {
-    return;
-  }
-
-  clearTimeout(firstFingerClickReleaseTimer);
-  firstFingerClickReleaseTimer = null;
 }
 
 function noteSteerTouchStart(clientX, clientY) {
@@ -1792,12 +1784,6 @@ function triggerFirstFingerDoubleTapClick() {
   clearFirstFingerClickReleaseTimer();
   doubleTapActive = true;
   setButtonState(0, true);
-
-  firstFingerClickReleaseTimer = setTimeout(() => {
-    setButtonState(0, false);
-    doubleTapActive = false;
-    firstFingerClickReleaseTimer = null;
-  }, FIRST_FINGER_CLICK_HOLD_MS);
 }
 
 function resetPhoneTouchTrackingState() {
@@ -3686,6 +3672,12 @@ document.addEventListener('touchstart', (e) => {
       activeSteerTouchId = primaryTouch.identifier;
       noteSteerTouchStart(primaryTouch.clientX, primaryTouch.clientY);
       beginTouchCursor(primaryTouch.clientX, primaryTouch.clientY);
+
+      const now = performance.now();
+      if (now - lastSteerTapAt <= DOUBLE_TAP_WINDOW_MS) {
+        triggerFirstFingerDoubleTapClick();
+        lastSteerTapAt = 0;
+      }
     }
 
     for (const touch of changedTouches) {
@@ -3718,19 +3710,17 @@ document.addEventListener('touchend', (e) => {
     for (const touch of Array.from(e.changedTouches)) {
       if (touch.identifier === activeSteerTouchId) {
         const wasSteerTap = consumeSteerTouchTapCandidate();
-        activeSteerTouchId = null;
 
-        if (wasSteerTap) {
-          const now = performance.now();
-          if (now - lastSteerTapAt <= DOUBLE_TAP_WINDOW_MS) {
-            triggerFirstFingerDoubleTapClick();
-            lastSteerTapAt = 0;
-          } else {
-            lastSteerTapAt = now;
-          }
+        if (doubleTapActive) {
+          setButtonState(0, false);
+          doubleTapActive = false;
+        } else if (wasSteerTap) {
+          lastSteerTapAt = performance.now();
         } else {
           lastSteerTapAt = 0;
         }
+
+        activeSteerTouchId = null;
 
         if (e.touches.length === 0) {
           maybeSnapNorthOnTouchRelease();
@@ -3769,6 +3759,10 @@ document.addEventListener('touchcancel', (e) => {
     for (const touch of Array.from(e.changedTouches)) {
       if (touch.identifier === activeSteerTouchId) {
         consumeSteerTouchTapCandidate();
+        if (doubleTapActive) {
+          setButtonState(0, false);
+          doubleTapActive = false;
+        }
         activeSteerTouchId = null;
         lastSteerTapAt = 0;
         if (e.touches.length === 0) {
