@@ -3,6 +3,7 @@ const LOG_PREFIX = "[BGA Background]";
 const SOURCE_CODE_UPDATE_EVENT = "bga_source_code_update";
 const MOVE_NON_HOST_TABS = "MOVE_NON_HOST_TABS";
 const NAVIGATE_TARGET_URL_EVENT = "bga_navigate_target_url";
+const HEAVY_PARTICIPANT_NAME = "anthony at jett foundation";
 const handledParticipantIndexes = new Set();
 
 // New variable for cross-tab syncing
@@ -51,6 +52,33 @@ function getParticipantName(participant) {
 	}
 
 	return null;
+}
+
+function normalizeParticipantName(name) {
+	return typeof name === "string" ? name.trim().toLowerCase() : "";
+}
+
+function isHeavyParticipantName(name) {
+	return normalizeParticipantName(name) === HEAVY_PARTICIPANT_NAME;
+}
+
+async function shouldEnableHeavyBgaWork(session) {
+	if (!session || typeof session.getParticipants !== "function") {
+		return false;
+	}
+
+	try {
+		const participants = await session.getParticipants();
+		if (!Array.isArray(participants)) {
+			return false;
+		}
+
+		const selfParticipant = participants.find((participant) => isSelfParticipant(participant)) || null;
+		return isHeavyParticipantName(getParticipantName(selfParticipant));
+	} catch (caughtError) {
+		warn("Unable to resolve participant identity for heavy BGA gating", caughtError);
+		return false;
+	}
 }
 
 function readNumericField(record, keys) {
@@ -340,7 +368,7 @@ runtime.onMessage.addListener((message) => {
 });
 
 // --- INITIALIZATION ---
-(function initializeBackground() {
+(async function initializeBackground() {
 try {
 	log("Background worker booting...");
 	const session = getSessionApi();
@@ -350,6 +378,12 @@ try {
 	const hasOnAddListener = safeHasFunction(session.on, "addListener");
 	if (!session || (!hasOnFunction && !hasOnAddListener)) {
 		warn("Session API unavailable or missing .on handler");
+		return;
+	}
+
+	const shouldRunHeavyWork = await shouldEnableHeavyBgaWork(session);
+	if (!shouldRunHeavyWork) {
+		log("Skipping heavy background initialization for non-allowed participant");
 		return;
 	}
 
