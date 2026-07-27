@@ -3296,9 +3296,8 @@ function sendState(force = false) {
   lastSentZoneId = payloadZoneId;
   lastSentActionState = actionState;
 
-  //browser.webfuseSession.sendChatMessage(payload);
-  browser.webfuseSession.broadcastMessage(payload);
-
+//browser.browserAction.broadcastMessage({ message: payload });
+  browser.webfuseSession.sendChatMessage(payload);
 
 
 
