@@ -2,8 +2,113 @@ const JOIN_TAB_CHECK_INTERVAL_MS = 2000;
 const EXT_BRIDGE_CHANNEL = "overjoyed-webfuse-bridge";
 const EXT_TO_PAGE = "extension-to-page";
 const PAGE_TO_EXT = "page-to-extension";
+const WEBFUSE_TARGET_ORIGINS = [
+	"https://webfuse-com-p.webfuse.com",
+	"https://webfuse.com",
+];
+const ENABLE_LEGACY_WEBFUSE_SENDSTATE_FORWARD = false;
 
 let joinTabCheckTimer = null;
+
+function getOriginFromUrl(value) {
+	if (typeof value !== "string" || !value) {
+		return null;
+	}
+
+	try {
+		return new URL(value).origin;
+	} catch {
+		return null;
+	}
+}
+
+function getWebfuseTargetOriginsFromSession(session) {
+	const candidates = [
+		getOriginFromUrl(session?.url),
+		getOriginFromUrl(session?.sessionUrl),
+		getOriginFromUrl(session?.iframeUrl),
+		...WEBFUSE_TARGET_ORIGINS,
+	].filter(Boolean);
+
+	return [...new Set(candidates)];
+}
+
+function sendWebfuseMessageWithOriginFallback(session, payload) {
+	const targetOrigins = getWebfuseTargetOriginsFromSession(session);
+	let lastError = null;
+
+	for (const origin of targetOrigins) {
+		try {
+			session.sendMessage(payload, origin);
+			return true;
+		} catch (error) {
+			lastError = error;
+		}
+	}
+
+	if (lastError) {
+		console.warn("[OverjoyedBridge] Failed forwarding message to Webfuse session:", lastError);
+	}
+
+	return false;
+}
+
+function getPayloadText(payload) {
+	if (typeof payload === "string") {
+		return payload;
+	}
+
+	if (typeof payload?.message === "string") {
+		return payload.message;
+	}
+
+	return "";
+}
+
+(function (w, e, b, f, u, s) {
+    w[f] = w[f] || {
+        initSpace: function () {
+            return new Promise(resolve => {
+                w[f].q = arguments;
+                w[f].resolve = resolve;
+            });
+        },
+    };
+    u = e.createElement(b);
+    s = e.getElementsByTagName(b)[0];
+    u.async = 1;
+    u.src = 'https://webfuse.com/surfly.js';
+    s.parentNode.insertBefore(u, s);
+})(window, document, 'script', 'webfuse');
+
+webfuse.initSpace('wk_azRmWG7bu1oRVQue30PUgMzWu_OIzXld', '3052', { 
+    session_autorestore_enabled: false
+})
+ .then(space => {
+    const session = space.session();
+
+browser.webfuseSession.on.addListener((payload) => {
+	if (!ENABLE_LEGACY_WEBFUSE_SENDSTATE_FORWARD) {
+		return;
+	}
+
+	const payloadText = getPayloadText(payload);
+
+	const isSendStatePayload = payloadText.includes("|Overjoyed - X:") && payloadText.includes("Action:");
+	if (!isSendStatePayload) {
+		return;
+	}
+
+	sendWebfuseMessageWithOriginFallback(session, payloadText);
+	});
+
+    // Start the Session
+         space.button({ position: 'topleft' });
+		
+		})
+  .catch(function (error) {
+    console.error('Failed:', error);
+  });
 
 function injectWebfusePageBridge() {
 	if (window.__overjoyedWebfuseExtBridgeInjected) {
@@ -23,6 +128,44 @@ function injectWebfusePageBridge() {
 	const CHANNEL = "${EXT_BRIDGE_CHANNEL}";
 	const EXT_TO_PAGE_DIR = "${EXT_TO_PAGE}";
 	const PAGE_TO_EXT_DIR = "${PAGE_TO_EXT}";
+	const TARGET_ORIGINS = ${JSON.stringify(WEBFUSE_TARGET_ORIGINS)};
+
+	const getOriginFromUrl = (value) => {
+		if (typeof value !== "string" || !value) {
+			return null;
+		}
+
+		try {
+			return new URL(value).origin;
+		} catch {
+			return null;
+		}
+	};
+
+	const sendWithOriginFallback = (session, payload) => {
+		const candidates = [
+			getOriginFromUrl(session && (session.url || session.sessionUrl || session.iframeUrl)),
+			...TARGET_ORIGINS,
+		].filter(Boolean);
+
+		const uniqueCandidates = [...new Set(candidates)];
+		let lastError = null;
+
+		for (const origin of uniqueCandidates) {
+			try {
+				session.sendMessage(payload, origin);
+				return true;
+			} catch (error) {
+				lastError = error;
+			}
+		}
+
+		if (lastError) {
+			console.warn("[OverjoyedBridge] Failed to send message to Webfuse session:", lastError);
+		}
+
+		return false;
+	};
 
 	const resolveSession = () => {
 		if (!window.webfuse) {
@@ -90,7 +233,7 @@ function injectWebfusePageBridge() {
 			payload: data.payload
 		};
 
-		session.sendMessage(outgoing, window.location.origin);
+		sendWithOriginFallback(session, outgoing);
 	});
 })();`;
 
@@ -101,20 +244,20 @@ function injectWebfusePageBridge() {
 function requestJoinTabCheck() {
 	browser.runtime.sendMessage({ action: "check_join_tab" }).catch(() => undefined);
 }
-
-function ensureJoinTabCheckLoop() {
-	if (joinTabCheckTimer !== null) {
+browser.runtime.onMessage.addListener((message) => {
+	console.debug("[OverjoyedBridge] runtime message received", message?.action || "unknown");
+	if (message && message.action === "overjoyed_sendstate") {
+		window.postMessage(
+			{
+				channel: "overjoyed-wisej",
+				type: "sendstate",
+				payload: message.payload,
+			},
+			"*"
+		);
 		return;
 	}
 
-	joinTabCheckTimer = window.setInterval(() => {
-		if (!document.hidden) {
-			requestJoinTabCheck();
-		}
-	}, JOIN_TAB_CHECK_INTERVAL_MS);
-}
-
-browser.runtime.onMessage.addListener((message) => {
 	if (!message || message.action !== "webfuse_bridge_send") {
 		return;
 	}
@@ -129,6 +272,17 @@ browser.runtime.onMessage.addListener((message) => {
 		"*"
 	);
 });
+function ensureJoinTabCheckLoop() {
+	if (joinTabCheckTimer !== null) {
+		return;
+	}
+
+	joinTabCheckTimer = window.setInterval(() => {
+		if (!document.hidden) {
+			requestJoinTabCheck();
+		}
+	}, JOIN_TAB_CHECK_INTERVAL_MS);
+}
 
 window.addEventListener("message", (event) => {
 	const data = event && event.data ? event.data : null;

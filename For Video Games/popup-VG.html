@@ -3296,10 +3296,17 @@ function sendState(force = false) {
   lastSentZoneId = payloadZoneId;
   lastSentActionState = actionState;
 
-//browser.browserAction.broadcastMessage({ message: payload });
-  browser.webfuseSession.sendChatMessage(payload);
+const popupController = browser.browserAction ?? browser.action;
+if (popupController && typeof popupController.broadcastMessage === "function") {
+  popupController.broadcastMessage({ action: "overjoyed_sendstate", payload });
+} else {
+  browser.runtime.sendMessage({ action: "overjoyed_sendstate", payload }).catch((error) => {
+    console.warn("[OverjoyedBridge] Failed to forward sendState to background:", error);
+  });
+}
+  //browser.webfuseSession.sendChatMessage(payload);
 
-
+//browser.tabs.sendMessage(null, { message: payload });
 
 }
 

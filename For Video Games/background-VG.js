@@ -7,12 +7,49 @@ let selectedPlayers = [];   // names chosen by host
 let participantModeOverrides = {};
 let latestNewtabViewport = null;
 let fourPlayerModeEnabled = false;
+let popupBroadcastListenerRegistered = false;
 
 const HOST_NAME = "anthony at jett foundation";
 const OBS_PARTICIPANT_NAME = "obs";
 const POPUP_REOPEN_DELAY = 150;
 
 logParticipants();
+
+function registerPopupSendStateBroadcastListener() {
+    if (popupBroadcastListenerRegistered) {
+        return;
+    }
+
+    const popupController = browser.browserAction ?? browser.action;
+    if (!popupController) {
+        return;
+    }
+
+    const listeners = [popupController.onBroadcastMessage, popupController.onMessage];
+    for (const listener of listeners) {
+        if (!listener || typeof listener.addListener !== "function") {
+            continue;
+        }
+
+        listener.addListener(async (message) => {
+            if (!message || message.action !== "overjoyed_sendstate") {
+                return;
+            }
+
+            const payload = typeof message.payload === "string" ? message.payload : "";
+            if (!payload) {
+                return;
+            }
+
+            await dispatchSendStateToWisejTabs(payload);
+        });
+
+        popupBroadcastListenerRegistered = true;
+        break;
+    }
+}
+
+registerPopupSendStateBroadcastListener();
 
 
 
@@ -119,6 +156,43 @@ async function dispatchBridgeMessageToContentScripts(message, payload) {
 
     return { delivered };
 }
+
+    async function dispatchSendStateToWisejTabs(payload) {
+        if (!browser.tabs || typeof browser.tabs.query !== "function" || typeof browser.tabs.sendMessage !== "function") {
+            return { delivered: 0 };
+        }
+
+        let delivered = 0;
+        const tabs = await browser.tabs.query({});
+
+        for (const tab of tabs) {
+            if (!tab || typeof tab.id !== "number") {
+                continue;
+            }
+
+            const tabUrl = typeof tab.url === "string" ? tab.url : "";
+            if (!tabUrl.startsWith("http://") && !tabUrl.startsWith("https://")) {
+                continue;
+            }
+
+            const isWisejSurface = tabUrl.includes("/Offline.html") || tabUrl.includes("localhost:49152");
+            if (!isWisejSurface) {
+                continue;
+            }
+
+            try {
+                await browser.tabs.sendMessage(tab.id, {
+                    action: "overjoyed_sendstate",
+                    payload,
+                });
+                delivered += 1;
+            } catch {
+                // Ignore tabs without an injected content script.
+            }
+        }
+
+        return { delivered };
+    }
 
 function normalizeViewportDimensions(dimensions) {
     if (!dimensions || typeof dimensions !== "object") {
@@ -553,6 +627,16 @@ browser.runtime.onMessage.addListener(async (message) => {
         };
     }
 
+        if (message && message.action === "overjoyed_sendstate") {
+            const payload = typeof message.payload === "string" ? message.payload : "";
+            if (!payload) {
+                return { ok: false, delivered: 0 };
+            }
+
+            const result = await dispatchSendStateToWisejTabs(payload);
+            return { ok: result.delivered > 0, delivered: result.delivered };
+        }
+
     if (message && message.action === "webfuse_bridge_message") {
         return { ok: true };
     }
@@ -648,11 +732,8 @@ async function logParticipants() {
         const previousParticipantNames = [...participantNames];
         const participants = await browser.webfuseSession.getParticipants();
         const activeParticipants = participants.filter(p => p.online === true);
-        console.log("Fetched participants:", activeParticipants);
 
         participantNames = activeParticipants.map(mapParticipantRecord);
-
-console.log(participantNames);
 
         const me = activeParticipants.find(p => p.self === true);
         myName = me ? me.name : null;
