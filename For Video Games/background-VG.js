@@ -7,13 +7,20 @@ let selectedPlayers = [];   // names chosen by host
 let participantModeOverrides = {};
 let latestNewtabViewport = null;
 let fourPlayerModeEnabled = false;
+let marioKartModeEnabled = false;
 let popupBroadcastListenerRegistered = false;
 
 const HOST_NAME = "anthony at jett foundation";
 const OBS_PARTICIPANT_NAME = "obs";
 const POPUP_REOPEN_DELAY = 150;
 
-logParticipants();
+logParticipants().then(() => {
+    if (!isHost()) {
+        browser.webfuseSession.broadcastMessage("request_mario_kart_mode");
+    }
+}).catch(err => {
+    console.error("Failed to synchronize Mario Kart Mode:", err);
+});
 
 function registerPopupSendStateBroadcastListener() {
     if (popupBroadcastListenerRegistered) {
@@ -388,6 +395,22 @@ async function handleModeOverride(message) {
     return true;
 }
 
+async function handleMarioKartMode(message) {
+    if (message !== "mario_kart_mode enabled" && message !== "mario_kart_mode disabled") {
+        return false;
+    }
+
+    marioKartModeEnabled = message === "mario_kart_mode enabled";
+    await notifyRuntime("mario_kart_mode_updated", { enabled: marioKartModeEnabled });
+    return true;
+}
+
+function broadcastMarioKartMode() {
+    browser.webfuseSession.broadcastMessage(
+        marioKartModeEnabled ? "mario_kart_mode enabled" : "mario_kart_mode disabled"
+    );
+}
+
 async function handlePausePlayers(message) {
     if (!isPausePlayersMessage(message)) {
         return false;
@@ -493,6 +516,9 @@ function scheduleParticipantRefresh(clientIndex) {
             await maybeOpenJoinTabForSelf(previousParticipantNames);
 
             console.log("JOINED:", participantNames);
+            if (isHost()) {
+                broadcastMarioKartMode();
+            }
             await populatePopup();
         } catch (err) {
             console.error("Error refreshing participants after join:", err);
@@ -570,6 +596,18 @@ function handleScreenResized(message) {
 }
 
 browser.webfuseSession.on.addListener(async (message) => {
+    if (message === "request_mario_kart_mode") {
+        await ensureParticipantState();
+        if (isHost()) {
+            broadcastMarioKartMode();
+        }
+        return;
+    }
+
+    if (await handleMarioKartMode(message)) {
+        return;
+    }
+
     if (message === "end_session") {
         await notifyRuntime("end_session");
         await revokePopupStatus();
@@ -605,6 +643,23 @@ browser.webfuseSession.on.addListener(async (message) => {
 
 //STEP 1 --- Listen for messages from content script
 browser.runtime.onMessage.addListener(async (message) => {
+    if (message && message.action === "get_mario_kart_mode") {
+        return { enabled: marioKartModeEnabled };
+    }
+
+    if (message && message.action === "set_mario_kart_mode") {
+        await ensureParticipantState();
+        if (!isHost() || typeof message.enabled !== "boolean") {
+            console.warn("Rejected Mario Kart Mode update: host access and a boolean value are required");
+            return { ok: false, enabled: marioKartModeEnabled };
+        }
+
+        const modeMessage = message.enabled ? "mario_kart_mode enabled" : "mario_kart_mode disabled";
+        browser.webfuseSession.broadcastMessage(modeMessage);
+        await handleMarioKartMode(modeMessage);
+        return { ok: true, enabled: marioKartModeEnabled };
+    }
+
     if (message && message.action === "activate_webfuse_testfunction") {
         const payload = typeof message.payload === "string" ? message.payload : "Bridge button activated";
         const envelope = { message: "testfunction", payload };
@@ -671,7 +726,8 @@ browser.runtime.onMessage.addListener(async (message) => {
             participants: participantNames.map(p => p.name),
             playerModeOverrides: { ...participantModeOverrides },
             selectedPlayers: [...selectedPlayers],
-            fourPlayerModeEnabled
+            fourPlayerModeEnabled,
+            marioKartModeEnabled
         };
     }
 
@@ -780,7 +836,8 @@ async function populatePopup() {
         participants: participantNames.map(p => p.name),
         playerModeOverrides: { ...participantModeOverrides },
         selectedPlayers: [...selectedPlayers],
-        fourPlayerModeEnabled
+        fourPlayerModeEnabled,
+        marioKartModeEnabled
     });
 }
 

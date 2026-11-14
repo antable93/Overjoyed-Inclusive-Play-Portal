@@ -258,6 +258,16 @@ button:hover { background: #444; }
   font-weight: bold;
 }
 
+#closeChatSidebarButton {
+  position: fixed;
+  top: 104px;
+  right: 12px;
+  z-index: 10000;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: bold;
+}
+
     #livePlayerOrder {
       display: none;
     }
@@ -336,6 +346,147 @@ body.non-host-newtab > * {
   display: none !important;
 }
 
+#controlSettingsButton {
+  position: fixed;
+  top: 150px;
+  right: 12px;
+  z-index: 10000;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+#controlSettingsModal {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.7);
+}
+
+#controlSettingsModal.open {
+  display: flex;
+}
+
+#controlSettingsDialog {
+  position: relative;
+  background: #000;
+  color: #fff;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 16px 20px;
+  width: min(92vw, 720px);
+  max-height: 90vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  font-family: monospace;
+}
+
+#controlSettingsDialog h2 {
+  margin: 0 0 12px;
+  font-size: 1.1em;
+  color: #9ed8e6;
+}
+
+#controlSettingsCloseButton {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 10px;
+  font-size: 14px;
+}
+
+.controlCheckboxRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.controlCheckboxRow label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+#controlDeviceRow {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #333;
+}
+
+.controlGroup {
+  margin-top: 10px;
+  border: 1px solid #333;
+  border-radius: 6px;
+  background: #0a0a0a;
+}
+
+.controlGroup > summary {
+  padding: 10px 12px;
+  font-size: 0.95em;
+  font-weight: bold;
+  color: #9ed8e6;
+  cursor: pointer;
+  user-select: none;
+}
+
+.controlGroup[open] > summary {
+  border-bottom: 1px solid #333;
+}
+
+.controlGroupBody {
+  padding: 0 12px;
+}
+
+.controlGroupBody .controlBinding:last-child {
+  border-bottom: 0;
+}
+
+.controlBinding {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid #222;
+}
+
+.controlBinding label.controlBindingLabel {
+  font-size: 13px;
+  color: #ccc;
+}
+
+.controlBinding select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  background: #111;
+  color: #fff;
+  border: 1px solid #333;
+  border-radius: 4px;
+  font-family: inherit;
+}
+
+.controlBindingInputRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.controlAdvancedButton {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.controlCheckboxRow[hidden],
+.controlCheckboxRow label[hidden] {
+  display: none;
+}
+
 </style>
 </head>
 
@@ -343,6 +494,23 @@ body.non-host-newtab > * {
 
 <button id="endSessionButton">End Session</button>
 <button id="openPopupButton">Open Popup</button>
+<button id="closeChatSidebarButton">Close Chat Sidebar</button>
+<button id="controlSettingsButton" aria-haspopup="dialog" aria-controls="controlSettingsModal">Control Settings</button>
+
+<div id="controlSettingsModal" aria-hidden="true">
+  <div id="controlSettingsDialog" role="dialog" aria-modal="true" aria-labelledby="controlSettingsTitle">
+    <button id="controlSettingsCloseButton" type="button" aria-label="Close">✕</button>
+    <h2 id="controlSettingsTitle">Control Settings</h2>
+    <div id="controlDeviceRow" class="controlCheckboxRow">
+      <label><input type="checkbox" name="controlDevice" value="kb"> KB</label>
+      <label><input type="checkbox" name="controlDevice" value="xbox"> Xbox</label>
+      <label><input type="checkbox" name="controlDevice" value="switch"> Switch</label>
+    </div>
+    <div id="controlBindingsContainer"></div>
+    <button id="applyControlSettingsButton" type="button">Apply</button>
+    <p id="controlSettingsStatus" role="status" aria-live="polite"></p>
+  </div>
+</div>
 
 <div id="videoContainer">
 
@@ -382,6 +550,10 @@ body.non-host-newtab > * {
                 <input type="checkbox" id="forceHost">
                 Lock Host as Player 1
             </label>
+            <label title="Applies to all players for this session">
+                <input type="checkbox" id="marioKartMode">
+                Mario Kart Mode
+            </label>
           <button id="forceDesktopButton" class="secondaryButton">Force Desktop</button>
           <button id="resetAutoButton" class="secondaryButton">Reset To Auto</button>
           <button id="addFakePlayerButton" class="secondaryButton">Add Bot</button>
@@ -404,6 +576,8 @@ body.non-host-newtab > * {
 </div>
 
 <script>
+let getControlSettingsPlayerOrder;
+
 document.addEventListener("DOMContentLoaded", () => {
 
 
@@ -418,6 +592,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const orderList = document.getElementById("orderList");
   const emptyOrderState = document.getElementById("emptyOrderState");
   const forceHost = document.getElementById("forceHost");
+  const marioKartMode = document.getElementById("marioKartMode");
   const addParticipantButton = document.getElementById("addParticipantButton");
   const removeParticipantButton = document.getElementById("removeParticipantButton");
   const moveUpButton = document.getElementById("moveUpButton");
@@ -431,6 +606,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const PARTICIPANT_REFRESH_INTERVAL_MS = 2000;
   const endSessionButton = document.getElementById("endSessionButton");
   const openPopupButton = document.getElementById("openPopupButton");
+  const closeChatSidebarButton = document.getElementById("closeChatSidebarButton");
   const VDO_AWAITING_TURN_URL = "https://vdo.ninja/?view=EApduD5&videobitrate=10000&proaudio&quality=0&noaudio&nocontrols";
   let selectedNames = [];
   let availableParticipants = [];
@@ -481,6 +657,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     return [...finalOrder, ...selectedNames];
   }
+  getControlSettingsPlayerOrder = buildFinalOrder;
 
   function syncSelectedNamesToParticipants() {
     const availableSet = new Set(availableParticipants.map(normalizeParticipantName));
@@ -681,6 +858,14 @@ openPopupButton.addEventListener("click", async () => {
   }
 
   await browser.runtime.sendMessage({ action: "open_extension_popup" }).catch(() => undefined);
+});
+
+closeChatSidebarButton.addEventListener("click", async () => {
+  try {
+    await browser.webfuseSession.ui.closeChatSidebar();
+  } catch (err) {
+    console.error("Failed to close chat sidebar:", err);
+  }
 });
 
   widget.classList.add("open");
@@ -987,8 +1172,34 @@ openPopupButton.addEventListener("click", async () => {
     }).catch(() => undefined);
   }
 
+  marioKartMode.addEventListener("change", async () => {
+    const previousValue = !marioKartMode.checked;
+    marioKartMode.disabled = true;
+    try {
+      const response = await browser.runtime.sendMessage({
+        action: "set_mario_kart_mode",
+        enabled: marioKartMode.checked
+      });
+      if (!response || !response.ok) {
+        throw new Error("Mario Kart Mode update was rejected");
+      }
+      marioKartMode.checked = response.enabled;
+    } catch (err) {
+      marioKartMode.checked = previousValue;
+      console.error("Failed to update Mario Kart Mode:", err);
+    } finally {
+      marioKartMode.disabled = false;
+    }
+  });
+
   browser.runtime.onMessage.addListener(message => {
+    if (message.action === "mario_kart_mode_updated") {
+      marioKartMode.checked = message.enabled;
+      return;
+    }
+
     if (message.action === "participant_list") {
+      marioKartMode.checked = message.marioKartModeEnabled === true;
       applyParticipantList(message.participants, message.playerModeOverrides);
       return;
     }
@@ -1010,6 +1221,7 @@ openPopupButton.addEventListener("click", async () => {
 
   browser.runtime.sendMessage("popup_ready").then(message => {
     if (message && message.action === "participant_list") {
+      marioKartMode.checked = message.marioKartModeEnabled === true;
       applyParticipantList(message.participants, message.playerModeOverrides);
     }
   });
@@ -1058,6 +1270,406 @@ else {return "HOST - Anthony";}
   renderAvailableParticipants();
   renderOrder();
 
+});
+</script>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const CONTROL_SETTINGS_STORAGE_KEY = "overjoyedControlSettings";
+  const CONTROL_GROUPS = ["MM", "LC", "RC", "DZ"];
+  const DZ_DIRECTIONS = [
+    "Upper Hover", "Upper LC", "Upper RC",
+    "Middle Hover", "Middle LC", "Middle RC",
+    "Lower Hover", "Lower LC", "Lower RC"
+  ];
+  const MOVE_DIRECTIONS = ["Up", "Up Right", "Right", "Down Right", "Down", "Down Left", "Left", "Up Left"];
+  const CONTROL_DIRECTIONS = MOVE_DIRECTIONS;
+  const directionsFor = group => (group === "DZ" ? DZ_DIRECTIONS : MOVE_DIRECTIONS);
+  const CONTROL_MODES = {
+    MM: ["Disable", "Toggle", "Once", "Variable"],
+    LC: ["Disable", "Toggle", "Once", "Return to Center"],
+    RC: ["Disable", "Toggle", "Once", "Return to Center"],
+    DZ: ["Disable", "Toggle", "Once"]
+  };
+  const KB_KEYS = [...new Set([
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+    "Tab", "CapsLk", "Shift", "Ctrl", "Alt", "Space", "Backspace", "Enter", "Esc", "LCtrl", "Backtick", "Minus", "Equal",
+    "Backspace", "RCtrl", "Home", "PageUp", "PageDown", "End", "Insert", "Pause", "Scroll", "Delete", "Enter",
+    "LBracket", "RBracket", "Backslash", "Semicolon", "Quote", "LShift", "RShift", "Comma", "Period", "Slash",
+    "Up", "Down", "Left", "Right", "Win", "LAlt", "RAlt", "Space", "Divide", "Clear"
+  ])];
+  const SWITCH_BUTTONS = [
+    "A Button", "B Button", "X Button", "Y Button",
+    "L Button", "ZL Button", "L3 Button", "R Button", "ZR Button", "R3 Button",
+    "LS Left", "LS Right", "LS Up", "LS Down",
+    "RS Left", "RS Right", "RS Up", "RS Down", "Plus (Start)",
+    "Minus (Select)", "Home", "Capture", "DPad Up", "DPad Down", "DPad Left", "DPad Right"
+  ];
+  const XBOX_BUTTONS = [...new Set([
+    "A or X", "B or O", "X or ⬜", "Y or ꕔ",
+    "LB or L1", "LT or L2", "LSB or L3", "RB or R1", "RT or R2", "RSB or R3",
+    "LS Left", "LS Right", "LS Up", "LS Down",
+    "RS Left", "RS Right", "RS Up", "RS Down", "Menu or Start", "View or Select",
+    "Guide", "Guide", "DPad Up", "DPad Down", "DPad Left", "DPad Right"
+  ])];
+  const DEVICE_OPTIONS = { kb: KB_KEYS, xbox: XBOX_BUTTONS, switch: SWITCH_BUTTONS };
+  const bindingInputs = [];
+  const NONE_VALUE = "None";
+
+  // Every even direction (Up Right, Down Right, Down Left, Up Left) can combine its neighbours.
+  function combinedName(key) {
+    const direction = key.split(" ").slice(1).join(" ");
+    const index = CONTROL_DIRECTIONS.indexOf(direction);
+    return index % 2 === 1 ? direction.replace(" ", "-") : null;
+  }
+
+  const modal = document.getElementById("controlSettingsModal");
+  const openButton = document.getElementById("controlSettingsButton");
+  const closeButton = document.getElementById("controlSettingsCloseButton");
+  const container = document.getElementById("controlBindingsContainer");
+  const deviceRow = document.getElementById("controlDeviceRow");
+  const applyButton = document.getElementById("applyControlSettingsButton");
+  const settingsStatus = document.getElementById("controlSettingsStatus");
+
+  function toId(text) {
+    return text.toLowerCase().replace(/\s+/g, "-");
+  }
+
+  function loadSettings() {
+    try {
+      return JSON.parse(localStorage.getItem(CONTROL_SETTINGS_STORAGE_KEY)) || {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  let settings = loadSettings();
+  settings.bindings = settings.bindings || {};
+
+  // Defaults from Default.txt; each direction order matches CONTROL_DIRECTIONS.
+  const DEFAULT_VALUES = {
+    MM: {
+      kb: ["W", "Up-Right", "D", "Down-Right", "S", "Down-Left", "A", "Up-Left"],
+      xbox: ["LS Up", "Up-Right", "LS Right", "Down-Right", "LS Down", "Down-Left", "LS Left", "Up-Left"]
+    },
+    LC: { kb: Array(8).fill("Space"), xbox: Array(8).fill("A or X"), switch: Array(8).fill("A Button") },
+    RC: {
+      kb: Array(8).fill("X"),
+      xbox: ["RS Up", "RS Right", "RS Right", "RS Right", "RS Down", "RS Left", "RS Left", "RS Left"]
+    },
+    DZ: {
+      kb: ["None", "Space", "X", "None", "Space", "X", "None", "None", "None"],
+      xbox: ["None", "B or O", "Y or ꕔ", "None", "A or X", "X or ⬜", "None", "None", "None"],
+      switch: ["None", "B Button", "Y Button", "None", "A Button", "X Button", "None", "None", "None"]
+    }
+  };
+  const DZ_DISABLED = [0, 3, 6, 7, 8];
+  DEFAULT_VALUES.MM.switch = DEFAULT_VALUES.MM.xbox;
+  DEFAULT_VALUES.RC.switch = DEFAULT_VALUES.RC.xbox;
+  CONTROL_GROUPS.forEach(group => {
+    directionsFor(group).forEach((direction, index) => {
+      const key = `${group} ${direction}`;
+      if (settings.bindings[key]) return;
+      const values = {};
+      Object.keys(DEFAULT_VALUES[group]).forEach(device => { values[device] = DEFAULT_VALUES[group][device][index]; });
+      const isMM = group === "MM";
+      const isDZ = group === "DZ";
+      settings.bindings[key] = {
+        values,
+        mode: isMM && index % 2 === 0 ? "variable" : isDZ && DZ_DISABLED.includes(index) ? "disable" : null,
+        combine: isMM && index % 2 === 1
+      };
+    });
+  });
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(CONTROL_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch (err) {
+      console.warn("Unable to save control settings", err);
+    }
+  }
+
+  // Checkboxes within a group act as a single choice; clicking the checked one clears it.
+  function makeExclusive(checkboxes, onChange) {
+    checkboxes.forEach(box => {
+      box.addEventListener("change", () => {
+        if (box.checked) {
+          checkboxes.forEach(other => { if (other !== box) other.checked = false; });
+        }
+        onChange(box.checked ? box.value : null);
+      });
+    });
+  }
+
+  // Selections are stored per device so switching devices doesn't discard earlier choices.
+  function getSavedBinding(key, device) {
+    const binding = settings.bindings[key] || {};
+    return (binding.values && binding.values[device]) || "";
+  }
+
+  function setBindingValue(key, device, value) {
+    const binding = settings.bindings[key] || {};
+    settings.bindings[key] = { ...binding, values: { ...binding.values, [device]: value } };
+    saveSettings();
+  }
+
+  function populateBindingSelect(select, key) {
+    const device = settings.device;
+    const options = DEVICE_OPTIONS[device];
+    select.replaceChildren();
+    const blank = document.createElement("option");
+    blank.value = "";
+    blank.textContent = options ? "-- Select input --" : "-- Choose KB, Xbox, or Switch --";
+    select.appendChild(blank);
+    select.disabled = !options;
+    if (!options) return;
+    const all = [NONE_VALUE, ...(combinedName(key) ? [combinedName(key)] : []), ...options];
+    all.forEach(name => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.appendChild(option);
+    });
+    const saved = getSavedBinding(key, device);
+    select.value = all.includes(saved) ? saved : "";
+  }
+
+  function createBindingSelect(key, id) {
+    const select = document.createElement("select");
+    select.id = id;
+    populateBindingSelect(select, key);
+    select.addEventListener("change", () => {
+      if (settings.device) setBindingValue(key, settings.device, select.value);
+    });
+    return select;
+  }
+
+  function refreshBindingInputs() {
+    bindingInputs.forEach(entry => {
+      populateBindingSelect(entry.element, entry.key);
+      entry.updateModeAvailability();
+    });
+  }
+
+  function buildBindings() {
+    CONTROL_GROUPS.forEach(group => {
+      const section = document.createElement("details");
+      section.className = "controlGroup";
+      const summary = document.createElement("summary");
+      summary.textContent = group;
+      const body = document.createElement("div");
+      body.className = "controlGroupBody";
+      section.append(summary, body);
+      container.appendChild(section);
+
+      directionsFor(group).forEach(direction => {
+        const key = `${group} ${direction}`;
+        const id = `control-${toId(key)}`;
+        const saved = settings.bindings[key] || {};
+
+        const binding = document.createElement("div");
+        binding.className = "controlBinding";
+
+        const label = document.createElement("label");
+        label.className = "controlBindingLabel";
+        label.htmlFor = id;
+        label.textContent = key;
+
+        const input = createBindingSelect(key, id);
+
+        const modeRow = document.createElement("div");
+        modeRow.className = "controlCheckboxRow";
+        modeRow.id = `${id}-options`;
+        modeRow.hidden = true;
+
+        const advancedButton = document.createElement("button");
+        advancedButton.type = "button";
+        advancedButton.className = "controlAdvancedButton";
+        advancedButton.textContent = "Advanced Options";
+        advancedButton.setAttribute("aria-controls", modeRow.id);
+        advancedButton.setAttribute("aria-expanded", "false");
+        advancedButton.setAttribute("aria-label", `${key} Advanced Options`);
+        advancedButton.addEventListener("click", () => {
+          modeRow.hidden = !modeRow.hidden;
+          advancedButton.setAttribute("aria-expanded", String(!modeRow.hidden));
+        });
+
+        const inputRow = document.createElement("div");
+        inputRow.className = "controlBindingInputRow";
+        inputRow.append(input, advancedButton);
+
+        const modeBoxes = CONTROL_MODES[group].map(mode => {
+          const modeLabel = document.createElement("label");
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.name = `${id}-mode`;
+          box.value = mode.toLowerCase();
+          box.checked = saved.mode === box.value;
+          modeLabel.append(box, ` ${mode}`);
+          modeRow.appendChild(modeLabel);
+          return box;
+        });
+        const combineName = combinedName(key);
+        let combineBox = null;
+        if (combineName) {
+          const combineLabel = document.createElement("label");
+          combineBox = document.createElement("input");
+          combineBox.type = "checkbox";
+          combineBox.name = `${id}-combine`;
+          combineBox.checked = !!saved.combine;
+          combineLabel.append(combineBox, " Combine");
+          modeRow.appendChild(combineLabel);
+          combineBox.addEventListener("change", () => {
+            settings.bindings[key] = { ...settings.bindings[key], combine: combineBox.checked };
+            setSelectValue(combineBox.checked ? combineName : NONE_VALUE);
+          });
+        }
+
+        function setSelectValue(value) {
+          if (!settings.device) return;
+          input.value = value;
+          setBindingValue(key, settings.device, input.value);
+          updateModeAvailability();
+        }
+
+        function updateModeAvailability() {
+          const variable = modeBoxes.find(box => box.value === "variable");
+          if (variable) {
+            const supportsVariable =
+              (settings.device === "xbox" && ["LT", "RT", "LS ", "RS "].some(part => input.value.includes(part))) ||
+              (settings.device === "switch" && ["LS ", "RS "].some(part => input.value.includes(part)));
+            variable.parentElement.hidden = !supportsVariable;
+            variable.disabled = !supportsVariable;
+            if (!supportsVariable) {
+              variable.checked = false;
+            } else if (settings.bindings[key]?.mode === "variable") {
+              variable.checked = true;
+            }
+          }
+          const toggle = modeBoxes.find(box => box.value === "toggle");
+          const once = modeBoxes.find(box => box.value === "once");
+          once.disabled = toggle.checked;
+          toggle.disabled = once.checked;
+          const locked = modeBoxes.some(box => box.value === "disable" && box.checked) || !!(combineBox && combineBox.checked);
+          input.disabled = locked || !DEVICE_OPTIONS[settings.device];
+        }
+
+        makeExclusive(modeBoxes, mode => {
+          if (mode === "disable") {
+            if (combineBox) combineBox.checked = false;
+            setSelectValue(NONE_VALUE);
+          }
+          updateModeAvailability();
+          settings.bindings[key] = { ...settings.bindings[key], mode };
+          saveSettings();
+        });
+        input.addEventListener("change", updateModeAvailability);
+        updateModeAvailability();
+        bindingInputs.push({ key, id, element: input, variableBox: modeBoxes.find(box => box.value === "variable"), updateModeAvailability });
+
+        binding.append(label, inputRow, modeRow);
+        body.appendChild(binding);
+      });
+    });
+  }
+
+  const deviceBoxes = Array.from(deviceRow.querySelectorAll('input[name="controlDevice"]'));
+  const kbBox = deviceBoxes.find(box => box.value === "kb");
+  if (!DEVICE_OPTIONS[settings.device]) settings.device = "kb";
+  deviceBoxes.forEach(box => { box.checked = settings.device === box.value; });
+  // KB is the default and stays locked on until another device is chosen.
+  kbBox.disabled = kbBox.checked;
+  makeExclusive(deviceBoxes, device => {
+    settings.device = device || "kb";
+    kbBox.checked = settings.device === "kb";
+    kbBox.disabled = kbBox.checked;
+    saveSettings();
+    refreshBindingInputs();
+  });
+
+  buildBindings();
+
+  async function sendState() {
+    if (!DEVICE_OPTIONS[settings.device]) {
+      settingsStatus.textContent = "Choose KB, Xbox, or Switch before applying.";
+      return;
+    }
+
+    const bindings = {};
+    bindingInputs.forEach(({ key, element, variableBox }) => {
+      const group = key.split(" ")[0];
+      let mode = settings.bindings[key]?.mode;
+      if (mode === "variable" && (!variableBox || !variableBox.checked)) mode = null;
+      bindings[key] = {
+        value: element.value,
+        mode: CONTROL_MODES[group].some(option => option.toLowerCase() === mode) ? mode : null
+      };
+    });
+    const settingsJson = JSON.stringify({
+      type: "control_settings",
+      active: true,
+      device: settings.device,
+      bindings
+    });
+
+    if (typeof getControlSettingsPlayerOrder !== "function") {
+      console.error("Unable to apply control settings: player order is unavailable.");
+      settingsStatus.textContent = "Unable to apply control settings: player order is unavailable.";
+      return;
+    }
+    const playerCount = getControlSettingsPlayerOrder().length;
+    if (playerCount === 0) {
+      settingsStatus.textContent = "Add at least one player before applying.";
+      return;
+    }
+
+    applyButton.disabled = true;
+    settingsStatus.textContent = "Sending control settings...";
+    try {
+      if (typeof browser.webfuseSession?.sendChatMessage !== "function") {
+        throw new Error("Webfuse chat is unavailable. Join the session and try again.");
+      }
+      for (let playerNumber = 1; playerNumber <= playerCount; playerNumber++) {
+        const payload = `${playerNumber}|${settingsJson}`;
+        const result = await browser.webfuseSession.sendChatMessage(payload);
+        if (result === false) {
+          throw new Error(`Webfuse could not send settings for player ${playerNumber}.`);
+        }
+      }
+      settingsStatus.textContent = `Control settings sent via Webfuse for ${playerCount} player${playerCount === 1 ? "" : "s"}. Active receipt is not confirmed.`;
+    } catch (error) {
+      console.error("Failed to apply control settings:", error);
+      settingsStatus.textContent = `Unable to apply control settings: ${error.message}`;
+    } finally {
+      applyButton.disabled = false;
+    }
+  }
+
+  applyButton.addEventListener("click", sendState);
+
+  function openModal() {
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    closeButton.focus();
+  }
+
+  function closeModal() {
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+    openButton.focus();
+  }
+
+  openButton.addEventListener("click", openModal);
+  closeButton.addEventListener("click", closeModal);
+  modal.addEventListener("click", event => {
+    if (event.target === modal) closeModal();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && modal.classList.contains("open")) closeModal();
+  });
 });
 </script>
 

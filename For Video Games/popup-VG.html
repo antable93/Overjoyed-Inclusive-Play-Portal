@@ -967,20 +967,33 @@ document.addEventListener("DOMContentLoaded", () => {
   let deadzoneMiddle = "MIDDLE";
   let deadzoneLower = "LOWER";
   let useSafeZone = "off";
+  let marioKartModeEnabled = false;
 
-  if(browser.webfuseSession.env.Game == "Mario Kart") {
- quadrantN = "USE<br>ITEM";
- quadrantNE = "RIGHT";
- quadrantE = "inactive";
- quadrantSE = "inactive";
-  quadrantS = "inactive";
-  quadrantSW = "inactive";
-  quadrantW = "inactive";
-  quadrantNW = "LEFT";
-  deadzoneUpper = "inactive";
-  deadzoneMiddle = "inactive";
-  deadzoneLower = "inactive";
-  useSafeZone = "off";
+  function applyMarioKartMode(enabled) {
+    if (marioKartModeEnabled === enabled) {
+      return;
+    }
+
+    if (tracking) {
+      exitOverjoyed();
+    }
+
+    marioKartModeEnabled = enabled;
+    quadrantN = enabled ? "USE<br>ITEM" : "NORTH";
+    quadrantNE = enabled ? "RIGHT" : "NE";
+    quadrantE = enabled ? "inactive" : "EAST";
+    quadrantSE = enabled ? "inactive" : "SE";
+    quadrantS = enabled ? "inactive" : "SOUTH";
+    quadrantSW = enabled ? "inactive" : "SW";
+    quadrantW = enabled ? "inactive" : "WEST";
+    quadrantNW = enabled ? "LEFT" : "NW";
+    deadzoneUpper = enabled ? "inactive" : "UPPER";
+    deadzoneMiddle = enabled ? "inactive" : "MIDDLE";
+    deadzoneLower = enabled ? "inactive" : "LOWER";
+    buildLabels();
+    resetCursorToStartZone();
+    updateSquare();
+    checkZones();
   }
 
 function getCompassLabels() {
@@ -2650,6 +2663,11 @@ browser.runtime.onMessage.addListener((message) => {
     return;
   }
 
+  if (message.action === "mario_kart_mode_updated") {
+    applyMarioKartMode(message.enabled === true);
+    return;
+  }
+
   if (message.action === "force_mode_override") {
     const targetName = typeof message.targetName === "string" ? message.targetName : "";
     const normalizedTargetName = normalizeParticipantName(targetName);
@@ -2701,6 +2719,7 @@ browser.runtime.onMessage.addListener((message) => {
   }
 
   if (message.action === "participant_list") {
+    applyMarioKartMode(message.marioKartModeEnabled === true);
     setSelectedPlayers(message.selectedPlayers);
 
     if (!isObsParticipantName()) {
@@ -2743,6 +2762,15 @@ browser.runtime.onMessage.addListener((message) => {
       window.close();
     }
   }
+});
+
+browser.runtime.sendMessage({ action: "get_mario_kart_mode" }).then(response => {
+  if (!response || typeof response.enabled !== "boolean") {
+    throw new Error("Invalid Mario Kart Mode state");
+  }
+  applyMarioKartMode(response.enabled);
+}).catch(err => {
+  console.error("Failed to load Mario Kart Mode:", err);
 });
 
 async function requestPlayerNumberFromBackground() {
@@ -3304,7 +3332,7 @@ if (popupController && typeof popupController.broadcastMessage === "function") {
     console.warn("[OverjoyedBridge] Failed to forward sendState to background:", error);
   });
 }
-  //browser.webfuseSession.sendChatMessage(payload);
+  browser.webfuseSession.sendChatMessage(payload);
 
 //browser.tabs.sendMessage(null, { message: payload });
 

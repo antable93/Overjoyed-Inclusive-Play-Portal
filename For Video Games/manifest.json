@@ -17,10 +17,6 @@
   "action": {
     "default_popup": "popup-VG.html"
 },
-   "env": [
-  { "key": "Game",  "value": "Mario Kart" }
-
-   ],
 "permissions": ["clipboardWrite"]
 ,
 "host_permissions": [
