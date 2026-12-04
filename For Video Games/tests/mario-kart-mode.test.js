@@ -33,6 +33,7 @@ async function createBackground(name = hostName) {
     };
     const context = vm.createContext({
         browser,
+        URL,
         setTimeout,
         console: {
             log() {},
@@ -43,6 +44,7 @@ async function createBackground(name = hostName) {
     vm.runInContext(backgroundSource, context);
     await new Promise(resolve => setImmediate(resolve));
     return {
+        browser,
         broadcasts,
         notifications,
         warnings,
@@ -156,6 +158,201 @@ test("Mario Kart controls enable only item, left, and right; disabling restores 
     for (const element of popup.elements.values()) {
         assert.equal(element.style.display, "");
     }
+});
+
+test("backquote/tilde shortcut teleports the popup cursor to the middle deadzone", () => {
+    let keydownHandler;
+    const updates = [];
+    const shortcutStart = popupSource.indexOf("function teleportCursorToMiddleDeadzone()");
+    const shortcutEnd = popupSource.indexOf("    // ---------------- Pointer Lock ----------------", shortcutStart);
+    const context = vm.createContext({
+        isPhone: false,
+        squareX: 0,
+        squareY: 0,
+        getPadCenter: () => ({ x: 300, y: 350 }),
+        updateSquare() { updates.push("square"); },
+        updateTitle() { updates.push("title"); },
+        checkZones() { updates.push("zones"); },
+        document: {
+            addEventListener(event, handler) {
+                if (event === "keydown") keydownHandler = handler;
+            }
+        }
+    });
+    vm.runInContext(popupSource.slice(shortcutStart, shortcutEnd), context);
+
+    let prevented = false;
+    keydownHandler({
+        code: "Backquote",
+        key: "~",
+        repeat: false,
+        preventDefault() { prevented = true; }
+    });
+    assert.equal(prevented, true);
+    assert.equal(context.squareX, 300);
+    assert.equal(context.squareY, 350);
+    assert.deepEqual(updates, ["square", "zones", "title"]);
+});
+
+test("session return-to-center settings synchronize and remain available to reopened popups", async () => {
+    const host = await createBackground();
+    const result = await host.runtime({
+        action: "set_return_to_center_state",
+        sendSpecialRtc: true,
+        directions: ["Up", "Right"]
+    });
+    assert.equal(result.ok, true);
+    const participant = await createBackground("Player Two");
+    await participant.session(host.broadcasts.at(-1));
+    const received = await participant.runtime({ action: "get_return_to_center_state" });
+    assert.equal(received.sendSpecialRtc, true);
+    assert.deepEqual(Array.from(received.directions), ["Up", "Right"]);
+    assert.equal(participant.notifications.at(-1).action, "return_to_center_state_updated");
+    await host.session("request_return_to_center_state");
+    assert.match(host.broadcasts.at(-1), /^return_to_center_state /);
+    assert.equal((await participant.runtime({ action: "set_return_to_center_state", sendSpecialRtc: false })).ok, false);
+});
+
+test("VDO link updates reach participants, late joiners, and can restore defaults", async () => {
+    const host = await createBackground();
+    const participant = await createBackground("Player Two");
+    const url = "https://vdo.ninja/?view=test";
+    assert.equal((await host.runtime({ action: "get_vdo_url" })).url, null);
+    assert.equal((await host.runtime({ action: "set_vdo_url", url })).ok, true);
+    await participant.session(host.broadcasts.at(-1));
+    assert.equal((await participant.runtime({ action: "get_vdo_url" })).url, url);
+    assert.equal(participant.notifications.at(-1).action, "vdo_url_updated");
+    await host.session("request_vdo_url");
+    assert.equal(host.broadcasts.at(-1), `vdo_url ${JSON.stringify(url)}`);
+    assert.equal((await host.runtime({ action: "set_vdo_url", url: null })).ok, true);
+    await participant.session(host.broadcasts.at(-1));
+    assert.equal((await participant.runtime({ action: "get_vdo_url" })).url, null);
+});
+
+test("VDO link rejects invalid URLs, non-host updates, and broadcast failures", async () => {
+    const host = await createBackground();
+    for (const url of ["http://vdo.ninja/", "not-a-url", "https://user:pass@vdo.ninja/"]) {
+        assert.equal((await host.runtime({ action: "set_vdo_url", url })).ok, false);
+    }
+    const participant = await createBackground("Player Two");
+    assert.equal((await participant.runtime({ action: "set_vdo_url", url: "https://vdo.ninja/" })).ok, false);
+    host.browser.webfuseSession.broadcastMessage = () => false;
+    await assert.rejects(host.runtime({ action: "set_vdo_url", url: "https://vdo.ninja/" }));
+    assert.equal((await host.runtime({ action: "get_vdo_url" })).url, null);
+});
+
+test("VDO link changes the current player or viewer feed without replacing the OBS overlay", () => {
+    const sources = [];
+    const backdrop = {
+        getAttribute() { return sources.at(-1) || ""; },
+        set src(value) { sources.push(value); }
+    };
+    const context = vm.createContext({
+        URL,
+        sessionVdoUrl: null,
+        VDO_AWAITING_TURN_URL: "https://example.test/viewer",
+        VDO_BACKDROP_URL: "https://example.test/player",
+        isAwaitingTurnPopup: false,
+        isObs: false,
+        vdoBackdrop: backdrop,
+        isObsParticipantName() { return context.isObs; },
+    });
+    vm.runInContext(popupSource.slice(
+        popupSource.indexOf("function getVideoBackdropUrl("),
+        popupSource.indexOf("  function normalizeParticipantName(", popupSource.indexOf("function updateSessionVdoUrl("))
+    ), context);
+    vm.runInContext('updateSessionVdoUrl("https://vdo.ninja/?view=test&quality=9&noaudio&nocontrols#feed")', context);
+    context.isAwaitingTurnPopup = true;
+    vm.runInContext('updateSessionVdoUrl("https://vdo.ninja/?view=test&quality=9&proaudio&nocontrols#feed")', context);
+    context.isAwaitingTurnPopup = false;
+    vm.runInContext("updateSessionVdoUrl(null)", context);
+    context.isAwaitingTurnPopup = true;
+    vm.runInContext("updateSessionVdoUrl(null)", context);
+    context.isObs = true;
+    vm.runInContext('updateSessionVdoUrl("https://vdo.ninja/?view=test")', context);
+    assert.deepEqual(sources, [
+        "https://vdo.ninja/?view=test&quality=0&videobitrate=6000&scale=100&framerate=60&proaudio&nocontrols#feed",
+        "https://vdo.ninja/?view=test&quality=0&videobitrate=6000&scale=100&framerate=60&noaudio#feed",
+        "https://example.test/player",
+        "https://example.test/viewer"
+    ]);
+});
+
+test("a failed session broadcast does not apply the new RTC state locally", async () => {
+    const host = await createBackground();
+    host.browser.webfuseSession.broadcastMessage = () => false;
+    await assert.rejects(host.runtime({ action: "set_return_to_center_state", sendSpecialRtc: true }));
+    assert.equal((await host.runtime({ action: "get_return_to_center_state" })).sendSpecialRtc, false);
+});
+
+test("LC clicks return to center only for configured quadrants when RTC is unchecked", () => {
+    const actions = [];
+    const context = vm.createContext({
+        leftDown: false,
+        rightDown: false,
+        zoneId: "outer5",
+        tracking: true,
+        sendSpecialRtc: false,
+        returnToCenterDirections: ["Up"],
+        glowOn() {}, glowOff() {}, syncHoldExitState() {},
+        sendState() { actions.push("click"); },
+        teleportCursorToMiddleDeadzone() { actions.push("center"); }
+    });
+    vm.runInContext(popupSource.slice(
+        popupSource.indexOf("function setButtonState("),
+        popupSource.indexOf("function startPhoneTrackingImmediately()")
+    ), context);
+
+    vm.runInContext("setButtonState(0, true)", context);
+    assert.deepEqual(actions, ["click", "center"]);
+    actions.length = 0;
+    context.sendSpecialRtc = true;
+    vm.runInContext("setButtonState(0, true)", context);
+    context.sendSpecialRtc = false;
+    context.zoneId = "outer7";
+    vm.runInContext("setButtonState(0, true); setButtonState(2, true); setButtonState(0, false)", context);
+    assert.deepEqual(actions, ["click", "click", "click", "click"]);
+});
+
+test("each outer quadrant uses its matching LC direction", () => {
+    let teleports = 0;
+    const context = vm.createContext({
+        leftDown: false, rightDown: false, tracking: true, sendSpecialRtc: false,
+        zoneId: "", returnToCenterDirections: [],
+        glowOn() {}, glowOff() {}, syncHoldExitState() {}, sendState() {},
+        teleportCursorToMiddleDeadzone() { teleports++; }
+    });
+    vm.runInContext(popupSource.slice(
+        popupSource.indexOf("function setButtonState("),
+        popupSource.indexOf("function startPhoneTrackingImmediately()")
+    ), context);
+    ["Down Right", "Down", "Down Left", "Left", "Up Left", "Up", "Up Right", "Right"].forEach((direction, index) => {
+        context.zoneId = `outer${index}`;
+        context.returnToCenterDirections = [direction];
+        vm.runInContext("setButtonState(0, true)", context);
+    });
+    assert.equal(teleports, 8);
+});
+
+test("cursor can leave the middle deadzone when it is disabled", () => {
+    const updates = [];
+    const context = vm.createContext({
+        squareX: 300, squareY: 350, isPhone: false,
+        maybeSnapNorthBridge() { return false; },
+        clampToRadius(x, y) { return { x, y }; },
+        getZoneIdForPoint() { return "middleDZ-inner"; },
+        isZoneEnabled() { return false; },
+        updateSquare() { updates.push("square"); },
+        checkZones() { updates.push("zones"); },
+        updateTitle() { updates.push("title"); }
+    });
+    vm.runInContext(popupSource.slice(
+        popupSource.indexOf("  const moveCursorByDelta ="),
+        popupSource.indexOf("  const moveCursorToPoint =")
+    ) + "\nmoveCursorByDelta(5, -10);", context);
+    assert.equal(context.squareX, 305);
+    assert.equal(context.squareY, 340);
+    assert.deepEqual(updates, ["square", "zones", "title"]);
 });
 
 test("changing active controls safely exits tracking; duplicate state does not rebuild", () => {

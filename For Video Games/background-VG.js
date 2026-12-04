@@ -8,6 +8,8 @@ let participantModeOverrides = {};
 let latestNewtabViewport = null;
 let fourPlayerModeEnabled = false;
 let marioKartModeEnabled = false;
+let returnToCenterState = { sendSpecialRtc: false, directions: [] };
+let sessionVdoUrl = null;
 let popupBroadcastListenerRegistered = false;
 
 const HOST_NAME = "anthony at jett foundation";
@@ -17,6 +19,8 @@ const POPUP_REOPEN_DELAY = 150;
 logParticipants().then(() => {
     if (!isHost()) {
         browser.webfuseSession.broadcastMessage("request_mario_kart_mode");
+        browser.webfuseSession.broadcastMessage("request_return_to_center_state");
+        browser.webfuseSession.broadcastMessage("request_vdo_url");
     }
 }).catch(err => {
     console.error("Failed to synchronize Mario Kart Mode:", err);
@@ -411,6 +415,55 @@ function broadcastMarioKartMode() {
     );
 }
 
+const RETURN_TO_CENTER_DIRECTIONS = [
+    "Up", "Up Right", "Right", "Down Right", "Down", "Down Left", "Left", "Up Left"
+];
+
+function isValidReturnToCenterState(state) {
+    return state && typeof state.sendSpecialRtc === "boolean" &&
+        Array.isArray(state.directions) &&
+        state.directions.every(direction => RETURN_TO_CENTER_DIRECTIONS.includes(direction));
+}
+
+async function updateReturnToCenterState(state) {
+    returnToCenterState = { sendSpecialRtc: state.sendSpecialRtc, directions: [...new Set(state.directions)] };
+    await notifyRuntime("return_to_center_state_updated", returnToCenterState);
+}
+
+async function broadcastReturnToCenterState(state = returnToCenterState) {
+    const result = await browser.webfuseSession.broadcastMessage(`return_to_center_state ${JSON.stringify(state)}`);
+    if (result === false) {
+        throw new Error("Unable to broadcast return-to-center state");
+    }
+}
+
+function isValidVdoUrl(value) {
+    if (value === null) {
+        return true;
+    }
+    if (typeof value !== "string" || !value) {
+        return false;
+    }
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && !url.username && !url.password;
+    } catch (error) {
+        return false;
+    }
+}
+
+async function updateVdoUrl(url) {
+    sessionVdoUrl = url;
+    await notifyRuntime("vdo_url_updated", { url });
+}
+
+async function broadcastVdoUrl(url = sessionVdoUrl) {
+    const result = await browser.webfuseSession.broadcastMessage(`vdo_url ${JSON.stringify(url)}`);
+    if (result === false) {
+        throw new Error("Unable to broadcast VDO link");
+    }
+}
+
 async function handlePausePlayers(message) {
     if (!isPausePlayersMessage(message)) {
         return false;
@@ -596,6 +649,54 @@ function handleScreenResized(message) {
 }
 
 browser.webfuseSession.on.addListener(async (message) => {
+    if (message === "request_vdo_url") {
+        await ensureParticipantState();
+        if (isHost()) {
+            await broadcastVdoUrl();
+        }
+        return;
+    }
+
+    if (typeof message === "string" && message.startsWith("vdo_url ")) {
+        let url;
+        try {
+            url = JSON.parse(message.slice("vdo_url ".length));
+        } catch (error) {
+            console.warn("Invalid VDO link message:", error);
+            return;
+        }
+        if (!isValidVdoUrl(url)) {
+            console.warn("Invalid VDO link in session message");
+            return;
+        }
+        await updateVdoUrl(url);
+        return;
+    }
+
+    if (message === "request_return_to_center_state") {
+        await ensureParticipantState();
+        if (isHost()) {
+            await broadcastReturnToCenterState();
+        }
+        return;
+    }
+
+    if (typeof message === "string" && message.startsWith("return_to_center_state ")) {
+        let state;
+        try {
+            state = JSON.parse(message.slice("return_to_center_state ".length));
+        } catch (error) {
+            console.warn("Invalid return-to-center state:", error);
+            return;
+        }
+        if (!isValidReturnToCenterState(state)) {
+            console.warn("Invalid return-to-center state:", state);
+            return;
+        }
+        await updateReturnToCenterState(state);
+        return;
+    }
+
     if (message === "request_mario_kart_mode") {
         await ensureParticipantState();
         if (isHost()) {
@@ -643,6 +744,40 @@ browser.webfuseSession.on.addListener(async (message) => {
 
 //STEP 1 --- Listen for messages from content script
 browser.runtime.onMessage.addListener(async (message) => {
+    if (message && message.action === "get_vdo_url") {
+        return { url: sessionVdoUrl };
+    }
+
+    if (message && message.action === "set_vdo_url") {
+        await ensureParticipantState();
+        if (!isHost() || !isValidVdoUrl(message.url)) {
+            console.warn("Rejected VDO link update");
+            return { ok: false };
+        }
+        await broadcastVdoUrl(message.url);
+        await updateVdoUrl(message.url);
+        return { ok: true, url: sessionVdoUrl };
+    }
+
+    if (message && message.action === "get_return_to_center_state") {
+        return { ...returnToCenterState, directions: [...returnToCenterState.directions] };
+    }
+
+    if (message && message.action === "set_return_to_center_state") {
+        await ensureParticipantState();
+        const state = {
+            sendSpecialRtc: message.sendSpecialRtc === undefined ? returnToCenterState.sendSpecialRtc : message.sendSpecialRtc,
+            directions: message.directions === undefined ? returnToCenterState.directions : message.directions
+        };
+        if (!isHost() || !isValidReturnToCenterState(state)) {
+            console.warn("Rejected return-to-center state update");
+            return { ok: false };
+        }
+        await broadcastReturnToCenterState(state);
+        await updateReturnToCenterState(state);
+        return { ok: true, ...returnToCenterState };
+    }
+
     if (message && message.action === "get_mario_kart_mode") {
         return { enabled: marioKartModeEnabled };
     }

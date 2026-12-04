@@ -968,6 +968,8 @@ document.addEventListener("DOMContentLoaded", () => {
   let deadzoneLower = "LOWER";
   let useSafeZone = "off";
   let marioKartModeEnabled = false;
+  let sendSpecialRtc = false;
+  let returnToCenterDirections = [];
 
   function applyMarioKartMode(enabled) {
     if (marioKartModeEnabled === enabled) {
@@ -2170,6 +2172,8 @@ const obsPlayerOrderList = document.getElementById("obsPlayerOrderList");
 const obsPlayerOrderEmpty = document.getElementById("obsPlayerOrderEmpty");
 const VDO_BACKDROP_URL = "https://vdo.ninja/?view=MMmDSRAo&quality=0&videobitrate=6000&scale=100&framerate=60&noaudio&nocontrols";
 const VDO_AWAITING_TURN_URL = "https://vdo.ninja/?view=EApduD5&videobitrate=10000&proaudio&quality=0&noaudio&nocontrols";
+let sessionVdoUrl = null;
+let receivedVdoUrlUpdate = false;
 
 setVdoIframeClickable(false);
 
@@ -2623,14 +2627,14 @@ function setAwaitingTurnState(isAwaitingTurn) {
       teardownVideoBackdrop();
       renderObsPlayerOrder();
     } else {
-      ensureVideoBackdrop(VDO_AWAITING_TURN_URL);
+      ensureVideoBackdrop(true);
     }
     labelGroup.style.visibility = "hidden";
     exitLabelOverlay.style.visibility = "hidden";
     return;
   }
 
-  ensureVideoBackdrop(VDO_BACKDROP_URL);
+  ensureVideoBackdrop();
 }
 
 function teardownVideoBackdrop() {
@@ -2643,14 +2647,38 @@ function teardownVideoBackdrop() {
   }
 }
 
-function ensureVideoBackdrop(url = VDO_BACKDROP_URL) {
+function getVideoBackdropUrl(isViewer) {
+  if (!sessionVdoUrl) {
+    return isViewer ? VDO_AWAITING_TURN_URL : VDO_BACKDROP_URL;
+  }
+
+  const url = new URL(sessionVdoUrl);
+  ["proaudio", "noaudio", "nocontrols"].forEach(name => url.searchParams.delete(name));
+  url.searchParams.set("quality", "0");
+  url.searchParams.set("videobitrate", "6000");
+  url.searchParams.set("scale", "100");
+  url.searchParams.set("framerate", "60");
+  const hash = url.hash;
+  url.hash = "";
+  return `${url.href}${isViewer ? "&noaudio" : "&proaudio&nocontrols"}${hash}`;
+}
+
+function ensureVideoBackdrop(isViewer = false) {
   if (!vdoBackdrop) {
     return;
   }
 
+  const url = getVideoBackdropUrl(isViewer);
   const currentBackdropUrl = vdoBackdrop.getAttribute("src") || "";
   if (currentBackdropUrl !== url) {
     vdoBackdrop.src = url;
+  }
+}
+
+function updateSessionVdoUrl(url) {
+  sessionVdoUrl = url;
+  if (!isObsParticipantName()) {
+    ensureVideoBackdrop(isAwaitingTurnPopup);
   }
 }
 
@@ -2660,6 +2688,18 @@ function ensureVideoBackdrop(url = VDO_BACKDROP_URL) {
 
 browser.runtime.onMessage.addListener((message) => {
   if (!message || typeof message !== "object") {
+    return;
+  }
+
+  if (message.action === "vdo_url_updated") {
+    receivedVdoUrlUpdate = true;
+    updateSessionVdoUrl(message.url);
+    return;
+  }
+
+  if (message.action === "return_to_center_state_updated") {
+    sendSpecialRtc = message.sendSpecialRtc;
+    returnToCenterDirections = message.directions;
     return;
   }
 
@@ -2771,6 +2811,27 @@ browser.runtime.sendMessage({ action: "get_mario_kart_mode" }).then(response => 
   applyMarioKartMode(response.enabled);
 }).catch(err => {
   console.error("Failed to load Mario Kart Mode:", err);
+});
+
+browser.runtime.sendMessage({ action: "get_return_to_center_state" }).then(state => {
+  if (!state || typeof state.sendSpecialRtc !== "boolean" || !Array.isArray(state.directions)) {
+    throw new Error("Invalid return-to-center state");
+  }
+  sendSpecialRtc = state.sendSpecialRtc;
+  returnToCenterDirections = state.directions;
+}).catch(err => {
+  console.error("Failed to load return-to-center state:", err);
+});
+
+browser.runtime.sendMessage({ action: "get_vdo_url" }).then(state => {
+  if (!state || (state.url !== null && typeof state.url !== "string")) {
+    throw new Error("Invalid VDO link state");
+  }
+  if (!receivedVdoUrlUpdate) {
+    updateSessionVdoUrl(state.url);
+  }
+}).catch(err => {
+  console.error("Failed to load VDO link:", err);
 });
 
 async function requestPlayerNumberFromBackground() {
@@ -3355,6 +3416,14 @@ function setButtonState(button, isDown) {
 
   syncHoldExitState();
   sendState(true);
+
+  const directionsByZone = ["Down Right", "Down", "Down Left", "Left", "Up Left", "Up", "Up Right", "Right"];
+  const direction = zoneId && zoneId.startsWith("outer")
+    ? directionsByZone[Number(zoneId.slice(5))]
+    : null;
+  if (tracking && button === 0 && isDown && !sendSpecialRtc && returnToCenterDirections.includes(direction)) {
+    teleportCursorToMiddleDeadzone();
+  }
 }
 
 function startPhoneTrackingImmediately() {
@@ -3603,6 +3672,14 @@ function glowOff() {
     }
 
     const clampedPoint = clampToRadius(squareX + deltaX, squareY + deltaY);
+    if (!isZoneEnabled(getZoneIdForPoint(squareX, squareY))) {
+      squareX = clampedPoint.x;
+      squareY = clampedPoint.y;
+      updateSquare();
+      checkZones();
+      updateTitle();
+      return;
+    }
     moveToAllowedPoint(squareX, squareY, clampedPoint.x, clampedPoint.y);
     finalizeCursorPosition(previousX, previousY);
   };
@@ -3958,6 +4035,24 @@ const constrainToEnabledQuadrants = (previousX = squareX, previousY = squareY) =
     updateExitLabelHighlight();
     syncHoldExitState();
   }
+
+function teleportCursorToMiddleDeadzone() {
+  const { x, y } = getPadCenter();
+  squareX = x;
+  squareY = y;
+  updateSquare();
+  checkZones();
+  updateTitle();
+}
+
+document.addEventListener("keydown", (event) => {
+  if (isPhone || event.repeat || (event.code !== "Backquote" && event.key !== "`" && event.key !== "~")) {
+    return;
+  }
+
+  event.preventDefault();
+  teleportCursorToMiddleDeadzone();
+});
 
     // ---------------- Pointer Lock ----------------
 document.addEventListener("pointermove", (e) => {

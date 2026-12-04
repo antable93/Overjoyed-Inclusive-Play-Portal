@@ -23,7 +23,8 @@ html{overflow:hidden;}
 
 #videoContainer {
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -57,11 +58,13 @@ button:hover { background: #444; }
 #participantWidget {
   background: #000;
   color: #fff;
+  box-sizing: border-box;
   padding: 12px 18px;
   border: 1px solid #333;
   border-radius: 8px;
   font-family: monospace;
   width: min(92vw, 640px);
+  flex: 0 0 auto;
 
   max-height: 0;
   overflow: hidden;
@@ -70,8 +73,9 @@ button:hover { background: #444; }
 }
 
 #participantWidget.open {
-  max-height: 800px;
+  max-height: min(800px, calc(100dvh - 32px));
   opacity: 1;
+  overflow-y: auto;
 }
 
 #participantWidget.participant-update-flash {
@@ -163,9 +167,21 @@ button:hover { background: #444; }
   margin: 8px 0;
   font-size: 13px;
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.forceHostOptions,
+.forceHostActions {
+  display: flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: nowrap;
+}
+
+.forceHostOptions,
+.forceHostActions {
+  flex-wrap: wrap;
 }
 
 #forceHostRow label {
@@ -207,13 +223,31 @@ button:hover { background: #444; }
   margin-top: 6px;
 }
 
-#awaitingTurnHostFrame {
-  width: min(92vw, 640px);
-  height: min(36vh, 360px);
-  border: 1px solid #333;
-  border-radius: 8px;
-  background: #000;
+#specialRtcStatus:empty {
+  display: none;
+}
+
+#vdoLinkForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 8px;
+}
+
+#vdoLinkInput {
+  min-width: 0;
+  flex: 1;
+  padding: 6px;
+}
+
+#participantWidget #applyVdoLinkButton {
+  width: auto;
+  margin: 0;
+  padding: 6px 12px;
+}
+
+#vdoLinkStatus:empty {
+  display: none;
 }
 
 .pause {
@@ -331,14 +365,29 @@ button:hover { background: #444; }
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 500px) {
   #selectorGrid {
-    grid-template-columns: 1fr;
+    gap: 6px;
   }
 
-  .orderButtons {
-    flex-direction: row;
-    flex-wrap: wrap;
+  #selectorGrid .secondaryButton {
+    min-width: 0;
+    padding: 8px 6px;
+    font-size: 13px;
+  }
+
+  #orderList li {
+    padding: 8px 6px;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 500px) and (max-height: 650px) {
+  #participantWidget select,
+  #orderList {
+    height: 128px;
+    min-height: 128px;
+    max-height: 128px;
   }
 }
 
@@ -546,6 +595,7 @@ body.non-host-newtab > * {
       </div>
 
         <div id="forceHostRow">
+          <div class="forceHostOptions">
             <label>
                 <input type="checkbox" id="forceHost">
                 Lock Host as Player 1
@@ -554,22 +604,28 @@ body.non-host-newtab > * {
                 <input type="checkbox" id="marioKartMode">
                 Mario Kart Mode
             </label>
-          <button id="forceDesktopButton" class="secondaryButton">Force Desktop</button>
-          <button id="resetAutoButton" class="secondaryButton">Reset To Auto</button>
-          <button id="addFakePlayerButton" class="secondaryButton">Add Bot</button>
-          <button id="clearFakePlayersButton" class="secondaryButton">Clear Bots</button>
+            <label title="Applies to all players for this session">
+                <input type="checkbox" id="sendSpecialRtc">
+                Send RTC to Selected Player
+            </label>
+          </div>
+          <div class="forceHostActions">
+            <button id="forceDesktopButton" class="secondaryButton">Force Desktop</button>
+            <button id="resetAutoButton" class="secondaryButton">Reset To Auto</button>
+            <button id="addFakePlayerButton" class="secondaryButton">Add Bot</button>
+            <button id="clearFakePlayersButton" class="secondaryButton">Clear Bots</button>
+          </div>
         </div>
 
         <button id="passPopupButton">Change Players</button>
+        <form id="vdoLinkForm">
+          <label for="vdoLinkInput">VDO link</label>
+          <input id="vdoLinkInput" type="url" placeholder="Blank uses default feeds">
+          <button id="applyVdoLinkButton" type="submit">Apply</button>
+        </form>
+        <p id="vdoLinkStatus" role="status" aria-live="polite"></p>
+        <p id="specialRtcStatus" role="status" aria-live="polite"></p>
     </div>
-
-    <iframe
-      id="awaitingTurnHostFrame"
-      title="Awaiting Turn Feed"
-      src="about:blank"
-      allow="autoplay; fullscreen; clipboard-read; clipboard-write"
-      referrerpolicy="no-referrer"
-    ></iframe>
 
     <div id="livePlayerOrder"></div>
 
@@ -601,13 +657,17 @@ document.addEventListener("DOMContentLoaded", () => {
   const resetAutoButton = document.getElementById("resetAutoButton");
   const addFakePlayerButton = document.getElementById("addFakePlayerButton");
   const clearFakePlayersButton = document.getElementById("clearFakePlayersButton");
+  const sendSpecialRtc = document.getElementById("sendSpecialRtc");
+  const specialRtcStatus = document.getElementById("specialRtcStatus");
+  const vdoLinkForm = document.getElementById("vdoLinkForm");
+  const vdoLinkInput = document.getElementById("vdoLinkInput");
+  const applyVdoLinkButton = document.getElementById("applyVdoLinkButton");
+  const vdoLinkStatus = document.getElementById("vdoLinkStatus");
   const livePlayerOrder = document.getElementById("livePlayerOrder");
-  const awaitingTurnHostFrame = document.getElementById("awaitingTurnHostFrame");
   const PARTICIPANT_REFRESH_INTERVAL_MS = 2000;
   const endSessionButton = document.getElementById("endSessionButton");
   const openPopupButton = document.getElementById("openPopupButton");
   const closeChatSidebarButton = document.getElementById("closeChatSidebarButton");
-  const VDO_AWAITING_TURN_URL = "https://vdo.ninja/?view=EApduD5&videobitrate=10000&proaudio&quality=0&noaudio&nocontrols";
   let selectedNames = [];
   let availableParticipants = [];
   let selectedOrderIndex = -1;
@@ -617,7 +677,10 @@ document.addEventListener("DOMContentLoaded", () => {
   let playerModeOverrides = {};
   let removalFlashTimer = null;
   let botParticipants = [];
+  let sessionVdoUrl = null;
+  let receivedVdoUrlUpdate = false;
 
+  
 
   function normalizeParticipantName(name) {
     return typeof name === "string" ? name.trim().toLowerCase() : "";
@@ -634,15 +697,6 @@ document.addEventListener("DOMContentLoaded", () => {
   function syncHostUiVisibility() {
     const isHost = isHostParticipantName();
     document.body.classList.toggle("non-host-newtab", !isHost);
-
-    if (!awaitingTurnHostFrame) {
-      return;
-    }
-
-    const nextFrameSrc = isHost ? VDO_AWAITING_TURN_URL : "about:blank";
-    if (awaitingTurnHostFrame.getAttribute("src") !== nextFrameSrc) {
-      awaitingTurnHostFrame.src = nextFrameSrc;
-    }
   }
 
   function getMaxSelectable() {
@@ -1193,6 +1247,20 @@ closeChatSidebarButton.addEventListener("click", async () => {
   });
 
   browser.runtime.onMessage.addListener(message => {
+    if (message.action === "vdo_url_updated") {
+      receivedVdoUrlUpdate = true;
+      sessionVdoUrl = message.url;
+      if (document.activeElement !== vdoLinkInput) {
+        vdoLinkInput.value = sessionVdoUrl || "";
+      }
+      return;
+    }
+
+    if (message.action === "return_to_center_state_updated") {
+      sendSpecialRtc.checked = message.sendSpecialRtc;
+      return;
+    }
+
     if (message.action === "mario_kart_mode_updated") {
       marioKartMode.checked = message.enabled;
       return;
@@ -1226,6 +1294,51 @@ closeChatSidebarButton.addEventListener("click", async () => {
     }
   });
 
+  browser.runtime.sendMessage({ action: "get_return_to_center_state" }).then(state => {
+    if (!state || typeof state.sendSpecialRtc !== "boolean") {
+      throw new Error("Invalid return-to-center state");
+    }
+    sendSpecialRtc.checked = state.sendSpecialRtc;
+  }).catch(error => {
+    console.error("Failed to load return-to-center state:", error);
+    specialRtcStatus.textContent = "Unable to load RTC state.";
+  });
+
+  browser.runtime.sendMessage({ action: "get_vdo_url" }).then(state => {
+    if (!state || (state.url !== null && typeof state.url !== "string")) {
+      throw new Error("Invalid VDO link state");
+    }
+    if (!receivedVdoUrlUpdate) {
+      sessionVdoUrl = state.url;
+      if (document.activeElement !== vdoLinkInput) {
+        vdoLinkInput.value = sessionVdoUrl || "";
+      }
+    }
+  }).catch(error => {
+    console.error("Failed to load VDO link:", error);
+    vdoLinkStatus.textContent = "Unable to load VDO link.";
+  });
+
+  vdoLinkForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const url = vdoLinkInput.value.trim() || null;
+    applyVdoLinkButton.disabled = true;
+    try {
+      const response = await browser.runtime.sendMessage({ action: "set_vdo_url", url });
+      if (!response || !response.ok) {
+        throw new Error("Use a valid HTTPS link without credentials.");
+      }
+      sessionVdoUrl = response.url;
+      vdoLinkInput.value = sessionVdoUrl || "";
+      vdoLinkStatus.textContent = sessionVdoUrl ? "VDO link updated for this session." : "Default VDO feeds restored.";
+    } catch (error) {
+      console.error("Failed to update VDO link:", error);
+      vdoLinkStatus.textContent = `Unable to update VDO link: ${error.message}`;
+    } finally {
+      applyVdoLinkButton.disabled = false;
+    }
+  });
+
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       syncViewportDimensions();
@@ -1253,6 +1366,55 @@ closeChatSidebarButton.addEventListener("click", async () => {
   return `${first} ${lastInitial}.`;}
 else {return "HOST - Anthony";}
     }
+
+  async function sendSpecialRtcState() {
+    const enabled = sendSpecialRtc.checked;
+    if (enabled && selectedOrderIndex < 0 && !forceHost.checked) {
+      sendSpecialRtc.checked = false;
+      specialRtcStatus.textContent = "Select a player first.";
+      return;
+    }
+
+    sendSpecialRtc.disabled = true;
+    let commandSent = false;
+    try {
+      if (enabled) {
+        const playerNumber = selectedOrderIndex < 0
+          ? 1
+          : selectedOrderIndex + (forceHost.checked ? 2 : 1);
+        const response = await browser.runtime.sendMessage({
+          action: "overjoyed_sendstate",
+          payload: `${playerNumber}|Overjoyed -special-rtc`
+        });
+        if (!response || response.ok !== true) {
+          throw new Error("No game tab received the RTC command.");
+        }
+        commandSent = true;
+      }
+
+      const state = await browser.runtime.sendMessage({
+        action: "set_return_to_center_state",
+        sendSpecialRtc: enabled
+      });
+      if (!state || state.ok !== true) {
+        throw new Error("RTC session setting was rejected.");
+      }
+
+      specialRtcStatus.textContent = enabled
+        ? "RTC command sent; popup return to center disabled for this session."
+        : "Popup return-to-center suppression disabled.";
+    } catch (error) {
+      sendSpecialRtc.checked = !enabled;
+      console.error("Failed to send RTC command:", error);
+      specialRtcStatus.textContent = commandSent
+        ? `RTC command sent, but the session setting failed: ${error.message}`
+        : `Unable to update RTC setting: ${error.message}`;
+    } finally {
+      sendSpecialRtc.disabled = false;
+    }
+  }
+
+  sendSpecialRtc.addEventListener("change", sendSpecialRtcState);
 
   document.getElementById("passPopupButton").onclick = () => {
     const finalOrder = buildFinalOrder();
@@ -1638,6 +1800,16 @@ document.addEventListener("DOMContentLoaded", () => {
         if (result === false) {
           throw new Error(`Webfuse could not send settings for player ${playerNumber}.`);
         }
+      }
+      const directions = MOVE_DIRECTIONS.filter(direction =>
+        bindings[`LC ${direction}`]?.mode === "return to center"
+      );
+      const response = await browser.runtime.sendMessage({
+        action: "set_return_to_center_state",
+        directions
+      });
+      if (!response || response.ok !== true) {
+        throw new Error("Popup return-to-center settings were rejected.");
       }
       settingsStatus.textContent = `Control settings sent via Webfuse for ${playerCount} player${playerCount === 1 ? "" : "s"}. Active receipt is not confirmed.`;
     } catch (error) {
